@@ -1,7 +1,12 @@
-# CellLineage runs locally and offline. Telemetry stays off (PROJECT_BOOK section 11).
+# CellLineage runs locally and offline. Telemetry stays off and the server
+# binds to loopback only (PROJECT_BOOK section 11, acceptance A8).
+# Verified by tests/privacy/test_offline_privacy.py.
 [browser]
 gatherUsageStats = false
 
 [server]
 address = "127.0.0.1"
 headless = true
+# Upload cap in MB, aligned with the 50 MiB CSV input limit enforced in
+# celllineage.io.csv (MAX_CSV_BYTES); the CSV reader remains authoritative.
+maxUploadSize = 50
