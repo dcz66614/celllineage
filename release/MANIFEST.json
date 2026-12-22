@@ -1,13 +1,13 @@
 {
   "project": "celllineage",
   "version": "0.1.0",
-  "commit": "d08a4a2666a369afe1b00f5c4b3fb1df3451c504",
-  "working_tree_dirty": false,
-  "file_count": 63,
+  "commit": "4afb4cdcf2ad81afa21125faba466184afefc7e0",
+  "working_tree_dirty": true,
+  "file_count": 66,
   "zip": {
     "path": "release/celllineage-0.1.0-source.zip",
-    "bytes": 286126,
-    "sha256": "122af690fb5d8f8d573c65e042f688dcf67edfe7be8e7dc2d1353415643ddb15",
+    "bytes": 304617,
+    "sha256": "74bac7ad9d3c513c46904cdb957971b59c513a1024125c584eb904b23dea75dc",
     "entry_prefix": "celllineage-0.1.0/",
     "entry_timestamps": "1980-01-01T00:00:00 (normalized)"
   },
@@ -33,6 +33,11 @@
       "sha256": "74e7a27c7113052b7bbe82b3db362415101cf379a5b2a5e9d90a205bd3455275"
     },
     {
+      "path": "RELEASE_NOTES.md",
+      "bytes": 8594,
+      "sha256": "7f54c7e5241d9cd90c0b24a22d31e38d4c52e4cf4ef8f89cfd162e4a0a2a8fd8"
+    },
+    {
       "path": "THIRD_PARTY_NOTICES.md",
       "bytes": 9275,
       "sha256": "cf0e933c3025351a9c6770f965caa63e85d7eac1ca6538d2fe381820d2582d9a"
@@ -41,6 +46,11 @@
       "path": "docs/COMPETITOR_BOUNDARY.md",
       "bytes": 6886,
       "sha256": "f279dcb9163fb115c5f385caf4d1809bc7fe60d4b47e85a850d5015ed8081848"
+    },
+    {
+      "path": "docs/HOW_TO_REPRODUCE.md",
+      "bytes": 8711,
+      "sha256": "ae198f8381b3d44799e3017aa55a2b09918649887035246b76e76529b5660fbc"
     },
     {
       "path": "docs/INPUT_SCHEMA.md",
@@ -78,6 +88,11 @@
       "sha256": "6436ed056d5b1bcc000ea36ca158c6b006990d18503fcee4be643a8d33e851d6"
     },
     {
+      "path": "evidence/review/REVIEW_R2_REPORT.md",
+      "bytes": 12351,
+      "sha256": "3c3992d854d3e190abe81f7bd0ee58e78c82b8c1ee931508b5094dd381bde45b"
+    },
+    {
       "path": "evidence/review/REVIEW_REPORT.md",
       "bytes": 17462,
       "sha256": "912103d1d67195e9442d3d4d690c0acdbac34e9b1ee2e70b4f75326a3455938f"
@@ -94,18 +109,18 @@
     },
     {
       "path": "evidence/test-logs/full-suite.txt",
-      "bytes": 770,
-      "sha256": "4a6c1dc6f4d78ac1e63494bc4a6271a0f85eb16fd9381821e5f08fdd92cb0baa"
+      "bytes": 1494,
+      "sha256": "2bf844281161a2bae9c1e34db1d1e85ccbbcca2096b9eb3278cab22b7dde097e"
     },
     {
       "path": "evidence/test-logs/week1-gate.txt",
-      "bytes": 6956,
-      "sha256": "cd3cc7173fc66f3dd1fc6d321b2cb8b6d7cbcee2ee0fa205f8a000a80792ed2c"
+      "bytes": 5839,
+      "sha256": "a3a05affd4fab92f94ec561277e39f5b873d32d14be8e504ef03e8bf485ff9b8"
     },
     {
       "path": "evidence/week1-metrics.json",
-      "bytes": 7027,
-      "sha256": "9ded2a5f051c83e427513490adf4557635bd5f4bb6f311250b3cfe7683a74bfd"
+      "bytes": 7025,
+      "sha256": "9fb7736b312040e826b0de494593c46b58055094750848f28979d8ae08c0dcae"
     },
     {
       "path": "presets/trackmate_csv.json",
@@ -129,8 +144,8 @@
     },
     {
       "path": "scripts/verify_release.py",
-      "bytes": 24758,
-      "sha256": "8760213c5a9384816aa03256ce8aebe6ae472865acf320113205a0db77b5061e"
+      "bytes": 28561,
+      "sha256": "81a5073863fd3a5a573469f69c707ab43c284e91bec636c85a360f1b4da54873"
     },
     {
       "path": "src/celllineage/__init__.py",
@@ -319,8 +334,8 @@
     },
     {
       "path": "tests/unit/test_verify_release.py",
-      "bytes": 4788,
-      "sha256": "a20dd77776a9bee55daaf3d385fc6717ce28c40121df58237699b1c5456eb858"
+      "bytes": 10193,
+      "sha256": "7132be15e668f54dd4206fff0ee5aac1bce6931de9e8f6d946f7ca05dcd324f0"
     },
     {
       "path": "uv.lock",
