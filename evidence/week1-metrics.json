@@ -1,0 +1,303 @@
+{
+  "commit": "7cdc771c6b70ce4d0832874e3f09a2f8cab434e3",
+  "config": {
+    "audit_seconds_for_500_fixtures": 39.193,
+    "max_gap_frames_default": 2,
+    "pipeline": "normalize_table(IDENTITY_COLUMN_MAP) -> run_audit() defaults",
+    "ruleset": "default-v1"
+  },
+  "determinism": {
+    "categories_covered": [
+      "clean",
+      "duplicate",
+      "observable_swap",
+      "parent_division",
+      "time_gap",
+      "unobservable_swap"
+    ],
+    "mismatches": [],
+    "rate": 1.0,
+    "sampled_fixtures": 24,
+    "sampled_ids": [
+      "SYN-0007",
+      "SYN-0012",
+      "SYN-0013",
+      "SYN-0017",
+      "SYN-0004",
+      "SYN-0009",
+      "SYN-0019",
+      "SYN-0021",
+      "SYN-0001",
+      "SYN-0005",
+      "SYN-0025",
+      "SYN-0027",
+      "SYN-0006",
+      "SYN-0011",
+      "SYN-0015",
+      "SYN-0023",
+      "SYN-0002",
+      "SYN-0008",
+      "SYN-0010",
+      "SYN-0014",
+      "SYN-0003",
+      "SYN-0020",
+      "SYN-0026",
+      "SYN-0032"
+    ],
+    "splits_covered": [
+      "dev",
+      "holdout"
+    ]
+  },
+  "explained_extra_flagged": {
+    "VALIDATION.DUPLICATE_NODE_KEY": 70
+  },
+  "failures": {
+    "abstention_failures": [],
+    "clean_false_positives": [],
+    "false_negatives": [],
+    "false_positives": [],
+    "unexplained_extra_flagged": []
+  },
+  "fixture_count": 500,
+  "gates": {
+    "A2_holdout_macro_f1": {
+      "pass": true,
+      "threshold": ">= 0.95",
+      "value": 1.0
+    },
+    "A3_holdout_clean_fpr": {
+      "pass": true,
+      "threshold": "<= 0.05",
+      "value": 0.0
+    },
+    "A4_hard_invariants_exact": {
+      "pass": true,
+      "threshold": "== 1.0",
+      "value": 1.0
+    },
+    "A5_unobservable_abstention": {
+      "holdout_value": 1.0,
+      "pass": true,
+      "threshold": "== 1.0",
+      "value": 1.0
+    },
+    "A7_determinism_sample": {
+      "pass": true,
+      "threshold": "== 1.0",
+      "value": 1.0
+    }
+  },
+  "generated_at": "2026-12-22T18:55:36.199483+00:00",
+  "generator_version": "1.0.0",
+  "hard_invariants": {
+    "compared_fields": [
+      "rule_id",
+      "track_ids",
+      "frame_range",
+      "severity"
+    ],
+    "exact_matches": 500,
+    "fixtures_checked": 500,
+    "mismatches": [],
+    "rate": 1.0,
+    "rule_ids": [
+      "STRUCT.DUPLICATE_NODE",
+      "STRUCT.DUPLICATE_TRACK_FRAME",
+      "STRUCT.INCONSISTENT_PARENT",
+      "STRUCT.PARENT_NOT_FOUND",
+      "STRUCT.PARENT_TIME_ORDER",
+      "STRUCT.MULTIPLE_PARENTS",
+      "STRUCT.LINEAGE_CYCLE",
+      "STRUCT.DIVISION_COUNT",
+      "TIME.GAP_EXCEEDED"
+    ]
+  },
+  "limitations": "PROJECT_BOOK 12.3: these metrics cover only the synthetic fault model generated for P061; they are not real-microscopy accuracy and do not imply all real ID switches are identifiable. Unobservable swaps must remain UNDETERMINED.",
+  "manifest": {
+    "counts_by_category": {
+      "clean": 140,
+      "duplicate": 70,
+      "observable_swap": 80,
+      "parent_division": 90,
+      "time_gap": 70,
+      "unobservable_swap": 50
+    },
+    "counts_by_split_category": {
+      "dev": {
+        "clean": 114,
+        "duplicate": 55,
+        "observable_swap": 63,
+        "parent_division": 71,
+        "time_gap": 54,
+        "unobservable_swap": 43
+      },
+      "holdout": {
+        "clean": 26,
+        "duplicate": 15,
+        "observable_swap": 17,
+        "parent_division": 19,
+        "time_gap": 16,
+        "unobservable_swap": 7
+      }
+    },
+    "manifest_file": "evidence/synthetic_manifest.json",
+    "manifest_file_payload_sha256": "4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a",
+    "manifest_file_sha256": "89d9f918f4b66f51e1ea28b70c5362087ff5a43510519c89fd9d058ce6fb6d6e",
+    "payload_matches_manifest_file": true,
+    "payload_sha256": "4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a"
+  },
+  "overall": "PASS",
+  "schema": "celllineage.week1_metrics/1",
+  "seed": 20261129,
+  "splits": {
+    "all": {
+      "clean": {
+        "false_positive_fixtures": 0,
+        "false_positive_rate": 0.0,
+        "total": 140
+      },
+      "fixtures": 500,
+      "macro_f1": 1.0,
+      "oracle_extra_issues": 70,
+      "per_category": {
+        "duplicate": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 70
+        },
+        "observable_swap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 80
+        },
+        "parent_division": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 90
+        },
+        "time_gap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 70
+        }
+      },
+      "unobservable_swap": {
+        "abstained": 50,
+        "rate": 1.0,
+        "total": 50
+      }
+    },
+    "dev": {
+      "clean": {
+        "false_positive_fixtures": 0,
+        "false_positive_rate": 0.0,
+        "total": 114
+      },
+      "fixtures": 400,
+      "macro_f1": 1.0,
+      "oracle_extra_issues": 55,
+      "per_category": {
+        "duplicate": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 55
+        },
+        "observable_swap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 63
+        },
+        "parent_division": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 71
+        },
+        "time_gap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 54
+        }
+      },
+      "unobservable_swap": {
+        "abstained": 43,
+        "rate": 1.0,
+        "total": 43
+      }
+    },
+    "holdout": {
+      "clean": {
+        "false_positive_fixtures": 0,
+        "false_positive_rate": 0.0,
+        "total": 26
+      },
+      "fixtures": 100,
+      "macro_f1": 1.0,
+      "oracle_extra_issues": 15,
+      "per_category": {
+        "duplicate": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 15
+        },
+        "observable_swap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 17
+        },
+        "parent_division": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 19
+        },
+        "time_gap": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "tp": 16
+        }
+      },
+      "unobservable_swap": {
+        "abstained": 7,
+        "rate": 1.0,
+        "total": 7
+      }
+    }
+  },
+  "task": "P061-T007"
+}

@@ -1,0 +1,81 @@
+P061-T007 independent week-1 algorithm gate — evidence log
+Spec anchors: PROJECT_BOOK.md 12.1/12.2/12.3; IMPLEMENTATION_PLAN.md T007 + 7.2;
+              handoff/SPEC_FREEZE.md A1-A5/A7
+Thresholds (frozen, not tuned): holdout macro-F1 >= 0.95 (A2);
+  holdout clean FPR <= 0.05 fixture-unit (A3); hard invariants exact 100% (A4);
+  unobservable-swap abstention 100% (A5); determinism sample report_hash equal (A7)
+Pipeline under test: normalize_table(IDENTITY_COLUMN_MAP) -> run_audit() default config
+Scoring: tests/property/oracle_fixtures.py score_predictions (dev/holdout separate)
+Started (UTC): 2026-12-22T18:54:42Z
+Commit: 7cdc771c6b70ce4d0832874e3f09a2f8cab434e3
+Working tree before run:
+?? evidence/test-logs/
+?? tests/integration/test_audit_e2e.py
+?? tests/integration/test_week1_gate.py
+
+======================================================================
+[1/4 holdout evaluator (writes evidence/week1-metrics.json)] $ /home/hatch/.local/bin/uv run python tests/integration/test_week1_gate.py --output evidence/week1-metrics.json
+----------------------------------------------------------------------
+P061-T007 week-1 gate: PASS
+seed=20261129 fixtures=500 commit=7cdc771c6b70ce4d0832874e3f09a2f8cab434e3 generated_at=2026-12-22T18:55:36.199483+00:00
+manifest payload sha256=4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a
+[dev] fixtures=400 macro_f1=1.0000
+  duplicate          tp=55 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  parent_division    tp=71 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  time_gap           tp=54 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  observable_swap    tp=63 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  clean_fpr=0/114 =0.0000  abstention=43/43=1.0000  oracle_extra_issues=55
+[holdout] fixtures=100 macro_f1=1.0000
+  duplicate          tp=15 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  parent_division    tp=19 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  time_gap           tp=16 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  observable_swap    tp=17 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  clean_fpr=0/26 =0.0000  abstention=7/7=1.0000  oracle_extra_issues=15
+[all] fixtures=500 macro_f1=1.0000
+  duplicate          tp=70 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  parent_division    tp=90 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  time_gap           tp=70 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  observable_swap    tp=80 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
+  clean_fpr=0/140 =0.0000  abstention=50/50=1.0000  oracle_extra_issues=70
+hard_invariants exact=500/500 rate=1.0000
+determinism sampled=24 categories=clean,duplicate,observable_swap,parent_division,time_gap,unobservable_swap rate=1.0000
+gate A2_holdout_macro_f1: value=1.0000 >= 0.95 PASS
+gate A3_holdout_clean_fpr: value=0.0000 <= 0.05 PASS
+gate A4_hard_invariants_exact: value=1.0000 == 1.0 PASS
+gate A5_unobservable_abstention: value=1.0000 == 1.0 PASS
+gate A7_determinism_sample: value=1.0000 == 1.0 PASS
+metrics written to evidence/week1-metrics.json
+[exit code: 0]
+
+======================================================================
+[2/4 integration tests (week1 gate + audit e2e)] $ /home/hatch/.local/bin/uv run pytest tests/integration -q
+----------------------------------------------------------------------
+....................................                                     [100%]
+36 passed in 47.79s
+[exit code: 0]
+
+======================================================================
+[3/4 full test suite] $ /home/hatch/.local/bin/uv run pytest -q
+----------------------------------------------------------------------
+........................................................................ [ 40%]
+........................................................................ [ 81%]
+................................                                         [100%]
+176 passed in 54.94s
+[exit code: 0]
+
+======================================================================
+[4/4 ruff] $ /home/hatch/.local/bin/uv run ruff check .
+----------------------------------------------------------------------
+All checks passed!
+[exit code: 0]
+
+======================================================================
+Finished (UTC): 2026-12-22T18:57:34Z
+Metrics file: evidence/week1-metrics.json
+Metrics sha256: e3421937bc21b0d04e21a0ae3dc86ad2346f1f5ca0eacc5ff2bd54d5de499ac1
+Working tree after run:
+?? evidence/test-logs/
+?? evidence/week1-metrics.json
+?? tests/integration/test_audit_e2e.py
+?? tests/integration/test_week1_gate.py
+Overall evidence run: PASS
