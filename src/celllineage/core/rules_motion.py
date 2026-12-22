@@ -106,6 +106,44 @@ unobservable smooth swaps abstain (A5) instead of being confirmed or
 silently passed, while a clean close crossing (``C_swap >> C_same``,
 encounter ratio above the gate) produces no issue at all.
 
+Exact candidate pruning (performance, no semantic change)
+----------------------------------------------------------
+The naive form evaluates every pair at every common frame, O(T^2 * F).
+The implementation instead builds one transition entry per tracklet per
+adjacent frame pair (O(N)), then enumerates only candidate pairs that
+could possibly classify as WARN or UNDETERMINED, using two necessary
+conditions.  Write ``r_A = p_hat_A - p_A,t+1`` for the prediction
+residual, ``s_A = ||r_A||^2``, and ``d = p_A,t+1 - p_B,t+1``.  Algebra
+gives ``C_swap - C_same = 2 * ||d||^2 + 2 * d . (r_A - r_B)``, hence
+``C_same - C_swap <= -2 * ||d|| * (||d|| - ||r_A|| - ||r_B||)``: a
+positive margin (required for WARN, whose margin threshold is always
+positive, and for ambiguous-improvement UNDETERMINED) is impossible
+unless ``||d|| < ||r_A|| + ||r_B||``.  This is a residual bound, not a
+distance bound: a parallel-lane swap far from the other track has
+residuals of about the lane separation on both tracks, so it is
+retained.  A close encounter requires
+``min(dist_t, dist_t+1) <= encounter_ratio * mean_step``, i.e. the pair
+is within ``a_A + a_B`` at ``t`` or ``t + 1`` for
+``a = encounter_ratio * step / 2``.  So with per-track radius
+``c = max(a, ||r||)`` (plus a 1e-9 relative slack for floating-point
+rounding), every classifiable pair is within ``c_A + c_B`` in x at ``t``
+or at ``t + 1``; an x-sorted sweep per frame enumerates exactly those
+pairs, and each candidate is then evaluated with the original formulas.
+Pairs that are neither close nor margin-possible classify as no issue
+and are omitted; omitting them cannot change run grouping, which keys
+on frame adjacency of the classified transitions.
+
+The noise floor is *not* pruned: ``C_same = s_A + s_B`` decomposes per
+tracklet, so the lower quartile is taken over exactly the same multiset
+of evaluated pair-transition costs as the naive form (enumerated in
+Python for small inputs, or as float64 pair sums with NumPy -- the same
+IEEE addition -- when the pair count is large).  The threshold, and
+therefore every classification, is identical.  Worst case remains
+quadratic in simultaneous tracklets when residuals/steps are large
+relative to inter-track spacing (then most pairs are genuinely
+margin-possible or close); the common case of small residuals in a
+spread field is near-linear in detections.
+
 Every issue carries the section 9.5 minimal witness: ``track_ids``,
 ``frame_range``, and ``evidence`` with ``source_rows``, ``observed``,
 ``threshold`` and rule-specific values (costs, improvement ratio, frame,
@@ -700,103 +738,346 @@ class _PairTransition:
         return self.swap_cost / self.same_cost
 
 
-def _pair_transitions(
-    series_a: _TrackSeries, series_b: _TrackSeries
-) -> list[_PairTransition]:
-    dimensions = 3 if series_a.dimensions == 3 and series_b.dimensions == 3 else 2
+@dataclass(frozen=True)
+class _TransitionEntry:
+    """One tracklet's t -> t+1 data, built once (not once per pair).
 
-    def project(point: _Point) -> tuple[float, ...]:
-        return point.position[:dimensions]
+    ``step`` / ``residual_len`` / ``same_component`` are indexed by
+    ``dimensions - 2`` of the *pair* projection: index 0 is the 2D
+    projection, index 1 the 3D values (equal to the 2D values for a 2D
+    tracklet, which never takes part in a 3D pair).  ``same_component``
+    is ``s = ||p_hat - p_next||^2`` in that projection, so a pair's
+    ``C_same`` is exactly ``s_A + s_B`` with the same float operands the
+    naive per-pair formula used.  ``prediction`` is in the tracklet's
+    own dimensions; projecting it is exact because prediction is
+    componentwise.  ``evaluated`` is False when history is insufficient
+    (first observation, or a non-positive historical/next dt), matching
+    the naive ``insufficient_history`` condition per tracklet.
+    """
 
-    by_frame_a = series_a.by_frame
-    by_frame_b = series_b.by_frame
-    index_a = series_a.frame_index
-    index_b = series_b.frame_index
+    track_id: str
+    frame: int
+    dimensions: int
+    now: _Point
+    nxt: _Point
+    prev: _Point | None
+    prediction: tuple[float, ...] | None
+    step: tuple[float, float]
+    residual_len: tuple[float, float]
+    same_component: tuple[float, float] | None
 
-    transitions: list[_PairTransition] = []
-    for frame in sorted(set(by_frame_a) & set(by_frame_b)):
-        if frame + 1 not in by_frame_a or frame + 1 not in by_frame_b:
-            continue
-        a_now, a_next = by_frame_a[frame], by_frame_a[frame + 1]
-        b_now, b_next = by_frame_b[frame], by_frame_b[frame + 1]
-        distance_at_frame = _dist(project(a_now), project(b_now))
-        distance_at_next = _dist(project(a_next), project(b_next))
-        mean_step = (
-            _dist(project(a_now), project(a_next))
-            + _dist(project(b_now), project(b_next))
-        ) / 2.0
-        min_distance = min(distance_at_frame, distance_at_next)
-        if mean_step > 0:
-            distance_ratio = min_distance / mean_step
-        else:
-            distance_ratio = 0.0 if min_distance == 0 else math.inf
-        rows = (a_now.source_row, a_next.source_row, b_now.source_row, b_next.source_row)
-        pos_a, pos_b = index_a[frame], index_b[frame]
-        if pos_a == 0 or pos_b == 0:
-            transitions.append(
-                _PairTransition(
-                    track_a=series_a.track_id,
-                    track_b=series_b.track_id,
-                    frame=frame,
-                    dimensions=dimensions,
-                    distance_ratio=distance_ratio,
-                    distance_at_frame=distance_at_frame,
-                    distance_at_next=distance_at_next,
-                    source_rows=rows,
-                    insufficient_history=True,
+    @property
+    def evaluated(self) -> bool:
+        return self.prediction is not None
+
+
+def _transition_entries(
+    series_list: list[_TrackSeries],
+) -> dict[int, list[_TransitionEntry]]:
+    """Group per-tracklet transition entries by frame t.
+
+    Entries within a frame keep ``series_list`` order, so a candidate
+    pair ``(i, j)`` with ``i < j`` has the same track order as the naive
+    nested pair loop.
+    """
+    by_frame: dict[int, list[_TransitionEntry]] = defaultdict(list)
+    for series in series_list:
+        for index, now in enumerate(series.points):
+            nxt = series.by_frame.get(now.frame + 1)
+            if nxt is None:
+                continue
+            prev = series.points[index - 1] if index > 0 else None
+            prediction: tuple[float, ...] | None = None
+            if prev is not None:
+                dt_hist = now.time - prev.time
+                dt_next = nxt.time - now.time
+                if dt_hist > 0 and dt_next > 0:
+                    scale = dt_next / dt_hist
+                    prediction = tuple(
+                        n + scale * (n - p)
+                        for p, n in zip(prev.position, now.position, strict=True)
+                    )
+            step_2d = _dist(now.position[:2], nxt.position[:2])
+            step_3d = (
+                _dist(now.position, nxt.position) if series.dimensions == 3 else step_2d
+            )
+            same_component: tuple[float, float] | None = None
+            residual_len = (0.0, 0.0)
+            if prediction is not None:
+                same_2d = _dist2(prediction[:2], nxt.position[:2])
+                same_3d = (
+                    _dist2(prediction, nxt.position)
+                    if series.dimensions == 3
+                    else same_2d
+                )
+                same_component = (same_2d, same_3d)
+                residual_len = (math.sqrt(same_2d), math.sqrt(same_3d))
+            by_frame[now.frame].append(
+                _TransitionEntry(
+                    track_id=series.track_id,
+                    frame=now.frame,
+                    dimensions=series.dimensions,
+                    now=now,
+                    nxt=nxt,
+                    prev=prev if prediction is not None else None,
+                    prediction=prediction,
+                    step=(step_2d, step_3d),
+                    residual_len=residual_len,
+                    same_component=same_component,
                 )
             )
-            continue
-        a_prev = series_a.points[pos_a - 1]
-        b_prev = series_b.points[pos_b - 1]
+    return dict(by_frame)
 
-        def predict(prev: _Point, now: _Point, nxt: _Point) -> tuple[float, ...] | None:
-            dt_hist = now.time - prev.time
-            dt_next = nxt.time - now.time
-            if dt_hist <= 0 or dt_next <= 0:
-                return None
-            scale = dt_next / dt_hist
-            return tuple(
-                n + scale * (n - p)
-                for p, n in zip(project(prev), project(now), strict=True)
-            )
 
-        pred_a = predict(a_prev, a_now, a_next)
-        pred_b = predict(b_prev, b_now, b_next)
-        if pred_a is None or pred_b is None:
-            transitions.append(
-                _PairTransition(
-                    track_a=series_a.track_id,
-                    track_b=series_b.track_id,
-                    frame=frame,
-                    dimensions=dimensions,
-                    distance_ratio=distance_ratio,
-                    distance_at_frame=distance_at_frame,
-                    distance_at_next=distance_at_next,
-                    source_rows=rows,
-                    insufficient_history=True,
-                )
+# Relative slack on candidate radii / the margin-possible test.  The
+# pruning inequalities are exact in real arithmetic; the slack (far
+# above float64 rounding, far below any material margin) only ever
+# *adds* candidates, which are then evaluated with the original
+# formulas, so it cannot change a classification.
+_PRUNE_SLACK = 1.0 + 1e-9
+_PRUNE_EPSILON = 1e-12
+
+# Above this many evaluated pair transitions, the exact noise-floor
+# quartile enumerates pair sums with NumPy float64 instead of Python.
+_NUMPY_PAIR_SUM_THRESHOLD = 32768
+
+
+def _candidate_pairs(
+    entries: list[_TransitionEntry], encounter_ratio: float
+) -> set[tuple[int, int]]:
+    """Index pairs that could classify as WARN or UNDETERMINED.
+
+    See the module docstring for the proof.  Mixed 2D/3D pairs are
+    judged in 2D and 3D/3D pairs in 3D, so the sweep runs per
+    projection; a projection is skipped when no pair uses it.
+    """
+    pairs: set[tuple[int, int]] = set()
+    has_2d = any(entry.dimensions == 2 for entry in entries)
+    has_3d = any(entry.dimensions == 3 for entry in entries)
+    projections: list[int] = []
+    if has_2d:
+        projections.append(2)
+    if has_3d:
+        projections.append(3)
+    for dimensions in projections:
+        slot = dimensions - 2
+        radii = [
+            max(
+                encounter_ratio * entry.step[slot] / 2.0,
+                entry.residual_len[slot],
             )
-            continue
-        same_cost = _dist2(pred_a, project(a_next)) + _dist2(pred_b, project(b_next))
-        swap_cost = _dist2(pred_a, project(b_next)) + _dist2(pred_b, project(a_next))
-        transitions.append(
-            _PairTransition(
-                track_a=series_a.track_id,
-                track_b=series_b.track_id,
-                frame=frame,
-                dimensions=dimensions,
-                distance_ratio=distance_ratio,
-                distance_at_frame=distance_at_frame,
-                distance_at_next=distance_at_next,
-                source_rows=tuple(
-                    sorted({a_prev.source_row, b_prev.source_row, *rows})
-                ),
-                same_cost=same_cost,
-                swap_cost=swap_cost,
+            * _PRUNE_SLACK
+            + _PRUNE_EPSILON
+            for entry in entries
+        ]
+        for at_next in (False, True):
+            order = sorted(
+                range(len(entries)),
+                key=lambda i: (entries[i].nxt if at_next else entries[i].now).position[0],
             )
+            xs = [
+                (entries[i].nxt if at_next else entries[i].now).position[0]
+                for i in order
+            ]
+            # suffix_max[k] bounds every radius from k on, so the inner
+            # scan may stop once x outruns radius_i + suffix_max.
+            suffix_max = [0.0] * (len(order) + 1)
+            for k in range(len(order) - 1, -1, -1):
+                suffix_max[k] = max(radii[order[k]], suffix_max[k + 1])
+            for a_pos, i in enumerate(order):
+                radius_i = radii[i]
+                x_i = xs[a_pos]
+                for b_pos in range(a_pos + 1, len(order)):
+                    dx = xs[b_pos] - x_i
+                    if dx > radius_i + suffix_max[b_pos]:
+                        break
+                    j = order[b_pos]
+                    if dx > radius_i + radii[j]:
+                        continue
+                    pair_dimensions = (
+                        3
+                        if entries[i].dimensions == 3 and entries[j].dimensions == 3
+                        else 2
+                    )
+                    if pair_dimensions != dimensions:
+                        continue
+                    pairs.add((i, j) if i < j else (j, i))
+    return pairs
+
+
+def _candidate_transition(
+    entry_a: _TransitionEntry,
+    entry_b: _TransitionEntry,
+    encounter_ratio: float,
+) -> _PairTransition | None:
+    """Evaluate one candidate pair with the original formulas.
+
+    Returns ``None`` when the pair is provably no-issue: not a close
+    encounter and not margin-possible (see module docstring).  Such
+    transitions classify as ``None`` in the naive form and omitting
+    them does not affect run grouping (frame-adjacency keyed).
+    """
+    dimensions = (
+        3 if entry_a.dimensions == 3 and entry_b.dimensions == 3 else 2
+    )
+    slot = dimensions - 2
+    a_now, a_next = entry_a.now, entry_a.nxt
+    b_now, b_next = entry_b.now, entry_b.nxt
+    distance_at_frame = _dist(a_now.position[:dimensions], b_now.position[:dimensions])
+    distance_at_next = _dist(a_next.position[:dimensions], b_next.position[:dimensions])
+    mean_step = (entry_a.step[slot] + entry_b.step[slot]) / 2.0
+    min_distance = min(distance_at_frame, distance_at_next)
+    if mean_step > 0:
+        distance_ratio = min_distance / mean_step
+    else:
+        distance_ratio = 0.0 if min_distance == 0 else math.inf
+    close_encounter = distance_ratio <= encounter_ratio
+    margin_possible = (
+        entry_a.evaluated
+        and entry_b.evaluated
+        and distance_at_next
+        <= (entry_a.residual_len[slot] + entry_b.residual_len[slot]) * _PRUNE_SLACK
+        + _PRUNE_EPSILON
+    )
+    if not close_encounter and not margin_possible:
+        return None
+    rows = (a_now.source_row, a_next.source_row, b_now.source_row, b_next.source_row)
+    if (
+        entry_a.prediction is None
+        or entry_b.prediction is None
+        or entry_a.same_component is None
+        or entry_b.same_component is None
+        or entry_a.prev is None
+        or entry_b.prev is None
+    ):
+        return _PairTransition(
+            track_a=entry_a.track_id,
+            track_b=entry_b.track_id,
+            frame=entry_a.frame,
+            dimensions=dimensions,
+            distance_ratio=distance_ratio,
+            distance_at_frame=distance_at_frame,
+            distance_at_next=distance_at_next,
+            source_rows=rows,
+            insufficient_history=True,
         )
-    return transitions
+    pred_a = entry_a.prediction[:dimensions]
+    pred_b = entry_b.prediction[:dimensions]
+    same_cost = entry_a.same_component[slot] + entry_b.same_component[slot]
+    swap_cost = _dist2(pred_a, b_next.position[:dimensions]) + _dist2(
+        pred_b, a_next.position[:dimensions]
+    )
+    return _PairTransition(
+        track_a=entry_a.track_id,
+        track_b=entry_b.track_id,
+        frame=entry_a.frame,
+        dimensions=dimensions,
+        distance_ratio=distance_ratio,
+        distance_at_frame=distance_at_frame,
+        distance_at_next=distance_at_next,
+        source_rows=tuple(
+            sorted({entry_a.prev.source_row, entry_b.prev.source_row, *rows})
+        ),
+        same_cost=same_cost,
+        swap_cost=swap_cost,
+    )
+
+
+def _noise_floor(
+    entries_by_frame: dict[int, list[_TransitionEntry]],
+    motion: MotionConfig,
+) -> tuple[float, str]:
+    """Adaptive swap margin floor over *all* evaluated pair transitions.
+
+    ``C_same = s_A + s_B`` per pair (see module docstring), so the
+    lower quartile below is over exactly the naive multiset of pair
+    costs; nothing is pruned from this statistic.
+    """
+    evaluated_by_frame: list[list[_TransitionEntry]] = []
+    pair_count = 0
+    for frame in sorted(entries_by_frame):
+        evaluated = [e for e in entries_by_frame[frame] if e.evaluated]
+        if len(evaluated) >= 2:
+            evaluated_by_frame.append(evaluated)
+            pair_count += len(evaluated) * (len(evaluated) - 1) // 2
+    if pair_count < motion.swap_min_transitions_for_noise:
+        return motion.swap_margin_floor, "absolute_fallback_too_few_transitions"
+
+    def pair_same(a: _TransitionEntry, b: _TransitionEntry) -> float:
+        slot = 1 if a.dimensions == 3 and b.dimensions == 3 else 0
+        assert a.same_component is not None and b.same_component is not None
+        return a.same_component[slot] + b.same_component[slot]
+
+    lower_quartile: float
+    if pair_count <= _NUMPY_PAIR_SUM_THRESHOLD:
+        ordered = sorted(
+            pair_same(evaluated[i], evaluated[j])
+            for evaluated in evaluated_by_frame
+            for i in range(len(evaluated))
+            for j in range(i + 1, len(evaluated))
+        )
+        lower_quartile = ordered[len(ordered) // 4]
+    else:
+        lower_quartile = _pair_sum_lower_quartile_numpy(evaluated_by_frame)
+    if lower_quartile > 0:
+        return motion.swap_noise_factor * lower_quartile, "adaptive_lower_quartile"
+    return motion.swap_margin_floor, "absolute_fallback_zero_noise_estimate"
+
+
+def _pair_sum_lower_quartile_numpy(
+    evaluated_by_frame: list[list[_TransitionEntry]],
+) -> float:
+    """Exact ``sorted(pair_sums)[len // 4]`` via NumPy float64 pair sums.
+
+    Each pair sum is one float64 addition of the same two components
+    the Python path adds, and ``np.partition`` returns the exact order
+    statistic, so the result is bit-identical to sorting in Python.
+    Rows are processed in blocks so a frame with very many simultaneous
+    tracklets does not materialize a full T x T matrix at once.  Falls
+    back to Python enumeration if NumPy is unavailable (it is a
+    declared dependency; the fallback keeps the rule exact regardless).
+    """
+    try:
+        import numpy as np
+    except ImportError:  # pragma: no cover - numpy is a declared dependency
+        ordered = sorted(
+            (
+                a.same_component[1 if a.dimensions == 3 and b.dimensions == 3 else 0]
+                + b.same_component[1 if a.dimensions == 3 and b.dimensions == 3 else 0]
+            )
+            for evaluated in evaluated_by_frame
+            for i, a in enumerate(evaluated)
+            for b in evaluated[i + 1 :]
+            if a.same_component is not None and b.same_component is not None
+        )
+        return ordered[len(ordered) // 4]
+
+    blocks: list[Any] = []
+    total = 0
+    for evaluated in evaluated_by_frame:
+        same_2d = np.array(
+            [e.same_component[0] for e in evaluated if e.same_component is not None],
+            dtype=np.float64,
+        )
+        same_3d = np.array(
+            [e.same_component[1] for e in evaluated if e.same_component is not None],
+            dtype=np.float64,
+        )
+        is_3d = np.array([e.dimensions == 3 for e in evaluated], dtype=bool)
+        count = len(evaluated)
+        columns = np.arange(count)
+        for start in range(0, count, 256):
+            stop = min(start + 256, count)
+            both_3d = is_3d[start:stop, None] & is_3d[None, :]
+            left = np.where(both_3d, same_3d[start:stop, None], same_2d[start:stop, None])
+            right = np.where(both_3d, same_3d[None, :], same_2d[None, :])
+            sums = left + right
+            upper = columns[None, :] > columns[start:stop, None]
+            block = sums[upper]
+            blocks.append(block)
+            total += int(block.size)
+    all_sums = np.concatenate(blocks) if len(blocks) > 1 else blocks[0]
+    return float(np.partition(all_sums, total // 4)[total // 4])
 
 
 def _swap_issues(
@@ -808,29 +1089,24 @@ def _swap_issues(
 ) -> list[Issue]:
     if not config.enable_swap_candidates:
         return []
+    entries_by_frame = _transition_entries(series_list)
     transitions_by_pair: dict[tuple[str, str], list[_PairTransition]] = {}
-    all_same_costs: list[float] = []
-    for i, series_a in enumerate(series_list):
-        for series_b in series_list[i + 1 :]:
-            transitions = _pair_transitions(series_a, series_b)
-            if transitions:
-                transitions_by_pair[(series_a.track_id, series_b.track_id)] = transitions
-                all_same_costs.extend(
-                    t.same_cost for t in transitions if t.same_cost is not None
-                )
+    for frame in sorted(entries_by_frame):
+        entries = entries_by_frame[frame]
+        if len(entries) < 2:
+            continue
+        for i, j in sorted(
+            _candidate_pairs(entries, motion.encounter_distance_ratio)
+        ):
+            transition = _candidate_transition(
+                entries[i], entries[j], motion.encounter_distance_ratio
+            )
+            if transition is not None:
+                transitions_by_pair.setdefault(
+                    (transition.track_a, transition.track_b), []
+                ).append(transition)
 
-    if len(all_same_costs) >= motion.swap_min_transitions_for_noise:
-        ordered = sorted(all_same_costs)
-        lower_quartile = ordered[len(ordered) // 4]
-        if lower_quartile > 0:
-            noise_floor = motion.swap_noise_factor * lower_quartile
-            noise_basis = "adaptive_lower_quartile"
-        else:
-            noise_floor = motion.swap_margin_floor
-            noise_basis = "absolute_fallback_zero_noise_estimate"
-    else:
-        noise_floor = motion.swap_margin_floor
-        noise_basis = "absolute_fallback_too_few_transitions"
+    noise_floor, noise_basis = _noise_floor(entries_by_frame, motion)
     margin_threshold = max(config.swap_min_margin, noise_floor)
 
     def classify(transition: _PairTransition) -> str | None:

@@ -1,13 +1,13 @@
 {
   "project": "celllineage",
   "version": "0.1.0",
-  "commit": "03025d180cec60b1ac2b572885f6772a85f1f1d2",
+  "commit": "4fa1dbcc8a6fb6dfe00530da46b79688448f726e",
   "working_tree_dirty": true,
   "file_count": 60,
   "zip": {
     "path": "release/celllineage-0.1.0-source.zip",
-    "bytes": 240114,
-    "sha256": "780ed902ef554dd1538291f6a48742675788ac15e9a58245bf2f80ad2957b45f",
+    "bytes": 248069,
+    "sha256": "cf8d0dcd8bf7e0fe2cabd40bb03d75087ffbfdbb2ec4a934a5f1cf4c4fc120c4",
     "entry_prefix": "celllineage-0.1.0/",
     "entry_timestamps": "1980-01-01T00:00:00 (normalized)"
   },
@@ -34,8 +34,8 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
-      "bytes": 9143,
-      "sha256": "1294d6f8f018dd4da17fc4401729b0fa83ed01d6fcafa7c06700b0f9aa27a705"
+      "bytes": 9275,
+      "sha256": "cf0e933c3025351a9c6770f965caa63e85d7eac1ca6538d2fe381820d2582d9a"
     },
     {
       "path": "docs/COMPETITOR_BOUNDARY.md",
@@ -49,13 +49,13 @@
     },
     {
       "path": "docs/LIMITATIONS.md",
-      "bytes": 10059,
-      "sha256": "485c8d98323f806c0238d7271817e182d6a69d6e8b21d1869990743d390045c9"
+      "bytes": 11614,
+      "sha256": "0b6d47d05117faa43b58b2523f9cd40422378f5222e39b1d7028784e6ecd7ef1"
     },
     {
       "path": "docs/RULE_CATALOG.md",
-      "bytes": 13639,
-      "sha256": "d668d21bcb7c104929741f9833726ca959754bb41f2e8b28e81b6fce0f562921"
+      "bytes": 14671,
+      "sha256": "8289fe5466c45b0e3113858fddcb14d92d12ca72230ca835f4575ba067545808"
     },
     {
       "path": "evidence/environment.txt",
@@ -64,13 +64,13 @@
     },
     {
       "path": "evidence/performance/benchmark-10k.json",
-      "bytes": 9551,
-      "sha256": "caa0bb653dda071512eda294879b16d4c97c43780abb9ec5dfd98be729e5dea0"
+      "bytes": 9490,
+      "sha256": "2c9d52873741c2018179d842d22543c14745a378afd8337fa1047bf9085a6a94"
     },
     {
       "path": "evidence/performance/benchmark-10k.txt",
-      "bytes": 7484,
-      "sha256": "15348a65d082f30e90da8d2f72bc1b44ca014fbbd2bd3643ce9e850a09760e54"
+      "bytes": 7372,
+      "sha256": "f502e5e5faf4558be3ebee1ad97c65c0696d286ede24c332a92e2a95aba05227"
     },
     {
       "path": "evidence/screenshots/apptest-render-evidence.txt",
@@ -159,8 +159,8 @@
     },
     {
       "path": "src/celllineage/core/rules_motion.py",
-      "bytes": 43134,
-      "sha256": "a86ecbacc5214e02646a1abf8eba0e38286790541fb373d49572d8bf2b16c764"
+      "bytes": 55043,
+      "sha256": "cdcc6b748808966335914ca392e7df15b02a5ac463c5cd9119eba2403affb53e"
     },
     {
       "path": "src/celllineage/core/rules_structural.py",
@@ -289,8 +289,8 @@
     },
     {
       "path": "tests/unit/test_motion_rules.py",
-      "bytes": 15294,
-      "sha256": "08b8088e0f2e12b745613ff57ae9a506af15fd7b4fd6f1cfe13f3d784d3a800f"
+      "bytes": 29038,
+      "sha256": "1f4179eac64f1aaa4c792e3d7c9ca74a657709c97a029c4a7e69c9c0150242d9"
     },
     {
       "path": "tests/unit/test_normalize.py",

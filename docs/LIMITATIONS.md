@@ -132,18 +132,37 @@ over-read. Spec anchors: PROJECT_BOOK §3.2 (non-goals), §9.3–§9.4
 
 ## Performance boundaries
 
-- The pairwise swap check evaluates **every pair of tracklets in a
-  sequence** over their common adjacent frames: cost grows roughly as
-  O(T² · F) for T tracklets sharing F frames, with no spatial pruning.
-  That is fine for hundreds of tracklets and is the first thing that will
-  hurt on dense, long movies with thousands of simultaneous tracks.
+- The pairwise swap check uses **exact candidate pruning**: a pair
+  transition is evaluated only if it could classify as `WARN` or
+  `UNDETERMINED`. A positive swap margin requires the next-frame
+  inter-track distance to be below the sum of the two constant-velocity
+  prediction-residual magnitudes (a residual bound, not a distance
+  bound — a parallel-lane label exchange far from the other track has
+  large residuals and is retained), and a close encounter requires the
+  pair to be within the encounter bound at `t` or `t + 1`; an x-sorted
+  sweep per frame enumerates exactly those candidate pairs. The
+  noise-floor quartile is not pruned: `C_same` decomposes into
+  per-tracklet residual components, so the quartile is over exactly the
+  same multiset of evaluated pair costs as the unpruned check, and
+  classifications are identical (pinned by brute-force equivalence
+  tests). The worst case is still roughly O(T² · F) for T tracklets
+  sharing F frames when residuals/steps are large relative to
+  inter-track spacing — then most pairs are genuinely margin-possible
+  or close — so dense, long movies with thousands of simultaneous,
+  erratically moving tracks remain the first thing that will hurt.
   `--no-swap` disables the pairwise check (structural, gap, and motion
   outlier rules still run) when it is too slow for a given table.
-- The 10,000-detection P95 ≤ 5 s target (PROJECT_BOOK §12.2) is a gate to
-  be measured on the target VM in the performance task (T012); this
-  document does not claim a measured figure. Audit time also scales with
-  issue volume: pathological inputs that flag most pairs produce large
-  reports.
+- The 10,000-detection P95 ≤ 5 s target (PROJECT_BOOK §12.2) is
+  measured by `scripts/benchmark_audit.py` (warm-up + 20 timed runs,
+  nearest-rank P95, full normalize + audit + JSON export) and recorded
+  in `evidence/performance/benchmark-10k.txt`. On the target VM
+  (2026-12-22) it measured PASS on both scenarios: `typical_lineage`
+  (200 tracklets, at most 80 simultaneous) median 0.654 s / P95 0.709 s
+  and `stress_dense` (250 simultaneous) median 0.733 s / P95 1.057 s,
+  with the same issue counts as the unpruned implementation. These are
+  single-machine figures under whatever load the VM had; audit time
+  also scales with issue volume, and pathological inputs that flag
+  most pairs produce large reports.
 - The UI is a single local Streamlit process for one user; it is not a
   multi-user service, and the 50 MB upload cap applies there as well.
 
@@ -159,9 +178,13 @@ over-read. Spec anchors: PROJECT_BOOK §3.2 (non-goals), §9.3–§9.4
   (`evidence/environment.txt`). Windows is `WINDOWS_NOT_TESTED`; static
   compatibility is not a Windows measurement. Python is pinned to
   `>=3.12,<3.13`.
-- `numpy`, `pandas`, and `networkx` are declared dependencies (frozen
-  stack) but are not imported by the current code; installing them is
-  presently dead weight, recorded in `THIRD_PARTY_NOTICES.md`.
+- `pandas` and `networkx` are declared dependencies (frozen stack) but
+  are not imported by the current code; installing them is presently
+  dead weight, recorded in `THIRD_PARTY_NOTICES.md`. `numpy` is
+  imported lazily by the swap check only when a sequence has many
+  evaluated pair transitions (exact float64 pair sums for the
+  noise-floor quartile); small audits never import it, and the rule
+  falls back to exact Python enumeration if it is unavailable.
 
 ## Privacy boundary, precisely
 

@@ -11,6 +11,7 @@ and no false candidate on a clean close crossing.
 from __future__ import annotations
 
 import math
+import random
 from typing import Any
 
 import pytest
@@ -402,3 +403,319 @@ def test_invalid_threshold_configuration_raises() -> None:
         _issues(tracks, AuditConfig(swap_improvement_ratio=1.5))
     with pytest.raises(ValueError, match="absolute_speed_limit"):
         _issues(tracks, AuditConfig(absolute_speed_limit=-1.0))
+
+
+# ---------------------------------------------------------------------------
+# Candidate pruning equivalence (A6 performance fix, semantics unchanged)
+#
+# The production swap check prunes pair transitions that provably cannot
+# classify (residual bound for margin, encounter bound for abstention)
+# and computes the noise-floor quartile from per-tracklet residual
+# components.  The brute-force reference below evaluates *every* pair at
+# *every* common frame with the section 9.4 formulas and the same
+# grouping/suppression rules, with no pruning; the pruned implementation
+# must produce byte-identical swap evidence on every scene.
+# ---------------------------------------------------------------------------
+
+
+def _brute_force_swap_issues(
+    tracks: dict[str, list[tuple[Any, ...]]],
+    config: AuditConfig | None = None,
+    motion_config: MotionConfig | None = None,
+) -> list[tuple[Any, ...]]:
+    config = config or AuditConfig()
+    motion = motion_config or MotionConfig()
+    if not config.enable_swap_candidates:
+        return []
+    dims = {
+        tid: (3 if points and all(len(p) > 3 for p in points) else 2)
+        for tid, points in tracks.items()
+    }
+    by_frame = {tid: {p[0]: p for p in points} for tid, points in tracks.items()}
+    index_of = {
+        tid: {p[0]: i for i, p in enumerate(points)} for tid, points in tracks.items()
+    }
+
+    def pos(point: tuple[Any, ...], dimensions: int) -> tuple[float, ...]:
+        return tuple(point[1 : 1 + dimensions])
+
+    def dist(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b, strict=True)))
+
+    def dist2(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+        return sum((x - y) ** 2 for x, y in zip(a, b, strict=True))
+
+    # transition: (frame, distance_ratio, same_cost, swap_cost, insufficient)
+    transitions_by_pair: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
+    all_same: list[float] = []
+    track_ids = sorted(tracks, key=lambda tid: (int(tid), tid))
+    for i, tid_a in enumerate(track_ids):
+        for tid_b in track_ids[i + 1 :]:
+            dimensions = 3 if dims[tid_a] == 3 and dims[tid_b] == 3 else 2
+            transitions: list[tuple[Any, ...]] = []
+            for frame in sorted(set(by_frame[tid_a]) & set(by_frame[tid_b])):
+                if frame + 1 not in by_frame[tid_a] or frame + 1 not in by_frame[tid_b]:
+                    continue
+                a_now, a_next = by_frame[tid_a][frame], by_frame[tid_a][frame + 1]
+                b_now, b_next = by_frame[tid_b][frame], by_frame[tid_b][frame + 1]
+                d_frame = dist(pos(a_now, dimensions), pos(b_now, dimensions))
+                d_next = dist(pos(a_next, dimensions), pos(b_next, dimensions))
+                mean_step = (
+                    dist(pos(a_now, dimensions), pos(a_next, dimensions))
+                    + dist(pos(b_now, dimensions), pos(b_next, dimensions))
+                ) / 2.0
+                min_distance = min(d_frame, d_next)
+                if mean_step > 0:
+                    ratio = min_distance / mean_step
+                else:
+                    ratio = 0.0 if min_distance == 0 else math.inf
+                pos_a, pos_b = index_of[tid_a][frame], index_of[tid_b][frame]
+                if pos_a == 0 or pos_b == 0:
+                    transitions.append((frame, ratio, None, None, True))
+                    continue
+                a_prev = tracks[tid_a][pos_a - 1]
+                b_prev = tracks[tid_b][pos_b - 1]
+                dt_hist_a, dt_hist_b = frame - a_prev[0], frame - b_prev[0]
+                if dt_hist_a <= 0 or dt_hist_b <= 0:
+                    transitions.append((frame, ratio, None, None, True))
+                    continue
+
+                def predict(
+                    prev: tuple[Any, ...],
+                    now: tuple[Any, ...],
+                    dt_hist: float,
+                    dimensions: int = dimensions,
+                ) -> tuple[float, ...]:
+                    scale = 1.0 / dt_hist
+                    return tuple(
+                        n + scale * (n - p)
+                        for p, n in zip(
+                            pos(prev, dimensions), pos(now, dimensions), strict=True
+                        )
+                    )
+
+                pred_a = predict(a_prev, a_now, dt_hist_a)
+                pred_b = predict(b_prev, b_now, dt_hist_b)
+                same = dist2(pred_a, pos(a_next, dimensions)) + dist2(
+                    pred_b, pos(b_next, dimensions)
+                )
+                swap = dist2(pred_a, pos(b_next, dimensions)) + dist2(
+                    pred_b, pos(a_next, dimensions)
+                )
+                transitions.append((frame, ratio, same, swap, False))
+                all_same.append(same)
+            if transitions:
+                transitions_by_pair[(tid_a, tid_b)] = transitions
+
+    if len(all_same) >= motion.swap_min_transitions_for_noise:
+        ordered = sorted(all_same)
+        quartile = ordered[len(ordered) // 4]
+        noise_floor = (
+            motion.swap_noise_factor * quartile if quartile > 0 else motion.swap_margin_floor
+        )
+    else:
+        noise_floor = motion.swap_margin_floor
+    margin_threshold = max(config.swap_min_margin, noise_floor)
+
+    def classify(t: tuple[Any, ...]) -> str | None:
+        _frame, ratio, same, swap, _insufficient = t
+        margin = None if same is None else same - swap
+        improvement = None if same is None or same <= 0 else swap / same
+        if (
+            margin is not None
+            and improvement is not None
+            and improvement <= config.swap_improvement_ratio
+            and margin >= margin_threshold
+        ):
+            return "warn"
+        if ratio <= motion.encounter_distance_ratio or (
+            margin is not None
+            and improvement is not None
+            and margin > 0
+            and improvement <= config.swap_improvement_ratio
+        ):
+            return "undetermined"
+        return None
+
+    expected: list[tuple[Any, ...]] = []
+    for (tid_a, tid_b), transitions in transitions_by_pair.items():
+        runs: list[tuple[str, list[tuple[Any, ...]]]] = []
+        for transition in transitions:
+            kind = classify(transition)
+            if kind is None:
+                continue
+            if runs and runs[-1][0] == kind and transition[0] == runs[-1][1][-1][0] + 1:
+                runs[-1][1].append(transition)
+            else:
+                runs.append((kind, [transition]))
+        warn_spans = [(run[0][0], run[-1][0] + 1) for kind, run in runs if kind == "warn"]
+        for kind, run in runs:
+            if kind == "undetermined" and any(
+                run[0][0] <= warn_end + 1 and warn_start - 1 <= run[-1][0] + 1
+                for warn_start, warn_end in warn_spans
+            ):
+                continue
+            evaluated = [t for t in run if t[2] is not None]
+            if evaluated:
+                representative = max(evaluated, key=lambda t: t[2] - t[3])
+            else:
+                representative = min(run, key=lambda t: t[1])
+            frame, ratio, same, swap, _insufficient = representative
+            reasons: list[str] = []
+            if kind == "warn":
+                reasons.append("swapped_assignment_more_consistent")
+            else:
+                if any(t[4] for t in run):
+                    reasons.append("insufficient_history")
+                if any(t[1] <= motion.encounter_distance_ratio for t in run):
+                    reasons.append("close_encounter")
+                if any(
+                    t[2] is not None
+                    and t[2] - t[3] > 0
+                    and t[2] > 0
+                    and t[3] / t[2] <= config.swap_improvement_ratio
+                    for t in run
+                ):
+                    reasons.append("ambiguous_improvement_below_margin_gate")
+            expected.append(
+                (
+                    tid_a,
+                    tid_b,
+                    (frame, frame + 1),
+                    "WARN" if kind == "warn" else "UNDETERMINED",
+                    None if same is None else same - swap,
+                    same,
+                    swap,
+                    margin_threshold,
+                    tuple(reasons),
+                    len(run),
+                    (run[0][0], run[-1][0] + 1),
+                    ratio if math.isfinite(ratio) else None,
+                )
+            )
+    return sorted(expected)
+
+
+def _actual_swap_issues(issues: list[Issue]) -> list[tuple[Any, ...]]:
+    return sorted(
+        (
+            issue.track_ids[0],
+            issue.track_ids[1],
+            issue.frame_range,
+            issue.severity.value,
+            issue.evidence["margin"],
+            issue.evidence["same_cost"],
+            issue.evidence["swap_cost"],
+            issue.evidence["margin_threshold"],
+            tuple(issue.evidence["reasons"]),
+            issue.evidence["run_transitions"],
+            tuple(issue.evidence["run_frame_range"]),
+            issue.evidence["distance_ratio"],
+        )
+        for issue in _by_rule(issues, RULE_PAIRWISE_ID_SWAP_CANDIDATE)
+    )
+
+
+def _random_scene(
+    seed: int,
+    n_tracks: int,
+    n_frames: int,
+    field: float,
+    swaps: list[tuple[int, int, int]],
+    z_tracks: frozenset[int] = frozenset(),
+    late_starts: dict[int, int] | None = None,
+) -> dict[str, list[tuple[Any, ...]]]:
+    rng = random.Random(seed)
+    underlying: dict[int, dict[int, tuple[float, float, float]]] = {}
+    for tid in range(n_tracks):
+        start_frame = (late_starts or {}).get(tid, 0)
+        x, y, z = rng.uniform(0, field), rng.uniform(0, field), rng.uniform(0, field)
+        vx, vy, vz = (rng.uniform(-3, 3) for _ in range(3))
+        underlying[tid] = {
+            frame: (
+                x + vx * (frame - start_frame) + rng.gauss(0, 0.05),
+                y + vy * (frame - start_frame) + rng.gauss(0, 0.05),
+                z + vz * (frame - start_frame) + rng.gauss(0, 0.05),
+            )
+            for frame in range(start_frame, n_frames)
+        }
+    labelled = {tid: dict(points) for tid, points in underlying.items()}
+    for tid_a, tid_b, swap_frame in swaps:
+        for frame in range(swap_frame, n_frames):
+            if frame in labelled[tid_a] and frame in labelled[tid_b]:
+                labelled[tid_a][frame], labelled[tid_b][frame] = (
+                    labelled[tid_b][frame],
+                    labelled[tid_a][frame],
+                )
+    tracks: dict[str, list[tuple[Any, ...]]] = {}
+    for tid, points in labelled.items():
+        if tid in z_tracks:
+            tracks[str(tid)] = [
+                (frame, x, y, z) for frame, (x, y, z) in sorted(points.items())
+            ]
+        else:
+            tracks[str(tid)] = [
+                (frame, x, y) for frame, (x, y, _z) in sorted(points.items())
+            ]
+    return tracks
+
+
+@pytest.mark.parametrize(
+    ("seed", "n_tracks", "n_frames", "field", "swaps", "z_tracks", "late_starts"),
+    [
+        # Mixed 2D/3D pairs, late starts (insufficient history), two swaps.
+        (1, 14, 22, 60.0, [(0, 1, 11), (2, 3, 15)], frozenset({4, 5, 6}), {7: 5, 8: 9}),
+        # Dense small field: many close encounters / abstentions.
+        (2, 20, 18, 25.0, [(0, 1, 9)], frozenset(), {3: 4}),
+        # All-3D scene.
+        (3, 10, 16, 40.0, [(0, 1, 8)], frozenset(range(10)), {}),
+        # 70 tracks x 20 frames = 43,470 evaluated pair transitions,
+        # above the NumPy pair-sum threshold for the noise quartile.
+        (4, 70, 20, 200.0, [(0, 1, 10), (2, 3, 12)], frozenset({5, 6, 7, 8}), {}),
+    ],
+)
+def test_pruned_swap_check_matches_brute_force(
+    seed: int,
+    n_tracks: int,
+    n_frames: int,
+    field: float,
+    swaps: list[tuple[int, int, int]],
+    z_tracks: frozenset[int],
+    late_starts: dict[int, int],
+) -> None:
+    tracks = _random_scene(seed, n_tracks, n_frames, field, swaps, z_tracks, late_starts)
+    assert _actual_swap_issues(_issues(tracks)) == _brute_force_swap_issues(tracks)
+
+
+def test_pruned_swap_check_matches_brute_force_custom_thresholds() -> None:
+    tracks = _random_scene(
+        5, 16, 20, 50.0, [(0, 1, 10)], frozenset({4, 5}), {6: 3}
+    )
+    config = AuditConfig(swap_min_margin=2.0, swap_improvement_ratio=0.8)
+    motion = MotionConfig(encounter_distance_ratio=0.6, swap_noise_factor=5.0)
+    assert _actual_swap_issues(_issues(tracks, config, motion)) == _brute_force_swap_issues(
+        tracks, config, motion
+    )
+
+
+def test_parallel_lane_swap_far_apart_is_not_pruned() -> None:
+    # Two lanes 50 units apart exchange labels: inter-track distance is
+    # large at every frame, so distance-only pruning would drop the
+    # pair; the residual bound retains it (residuals ~ lane separation).
+    tracks: dict[str, list[tuple[Any, ...]]] = {"10": [], "11": []}
+    for frame in range(16):
+        lane_a, lane_b = (2.0 * frame, 0.0), (2.0 * frame, 50.0)
+        labelled_a, labelled_b = (lane_b, lane_a) if frame >= 10 else (lane_a, lane_b)
+        tracks["10"].append((frame, *labelled_a))
+        tracks["11"].append((frame, *labelled_b))
+    for filler in range(10):  # distant fillers: noise-floor sample volume
+        tracks[str(20 + filler)] = [
+            (frame, 3.0 * frame, 200.0 + 40.0 * filler) for frame in range(16)
+        ]
+    swaps = _by_rule(_issues(tracks), RULE_PAIRWISE_ID_SWAP_CANDIDATE)
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.WARN
+    assert swaps[0].track_ids == ("10", "11")
+    assert swaps[0].frame_range == (9, 10)
+    assert swaps[0].evidence["distance_at_next_frame"] == pytest.approx(50.0)
+    assert _actual_swap_issues(_issues(tracks)) == _brute_force_swap_issues(tracks)

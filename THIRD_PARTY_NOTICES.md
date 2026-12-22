@@ -51,7 +51,7 @@ else below is transitive, pulled in by those six (mostly by Streamlit).
 | markupsafe | 3.0.4 | `BSD-3-Clause` | Transitive via jinja2 (HTML escaping) |
 | narwhals | 2.31.0 | `MIT` | Transitive via altair/plotly (dataframe compatibility) |
 | networkx | 3.7 | `BSD-3-Clause` | Direct dependency (PROJECT_BOOK §7 graph stack). Not imported by `src/` at this commit — lineage graph checks are hand-rolled |
-| numpy | 2.5.5 | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` | Direct dependency (PROJECT_BOOK §7 numerical stack). Not imported by `src/` at this commit — motion math is stdlib |
+| numpy | 2.5.5 | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` | Direct dependency (PROJECT_BOOK §7 numerical stack). Imported lazily by `core/rules_motion.py` for the exact pair-sum quantile at large pair counts (stdlib fallback if absent) |
 | packaging | 26.4 | `Apache-2.0 OR BSD-2-Clause` | Transitive via altair/plotly/streamlit (version handling) |
 | pandas | 3.1.2 | `BSD-3-Clause` | Direct dependency (PROJECT_BOOK §7 table stack). Not imported by `src/` at this commit — CSV I/O is stdlib `csv` |
 | pillow | 13.0.0 | `MIT-CMU` | Transitive via streamlit (imaging) |
@@ -108,11 +108,12 @@ hygiene.
   network imports/calls, external URL references, and environment reads.
   The local UI server stack (`uvicorn`, `starlette`, `websockets`, `h11`)
   serves only the loopback-bound Streamlit UI.
-- `numpy`, `pandas`, and `networkx` are declared direct dependencies per
+- `pandas` and `networkx` are declared direct dependencies per
   the frozen stack (PROJECT_BOOK §7) but are not imported by `src/` at
-  this commit; the audit core is stdlib + `pydantic`, and the UI adds
-  `streamlit` + `plotly`. They remain in the lock until a deliberate
-  dependency decision removes them.
+  this commit; the audit core is stdlib + `pydantic` (plus a lazy
+  `numpy` import in `core/rules_motion.py` for large-input quantiles),
+  and the UI adds `streamlit` + `plotly`. They remain in the lock until
+  a deliberate dependency decision removes them.
 - Platform-conditional entries: `tzdata` (pandas: win32/emscripten),
   `watchdog` (streamlit: non-emscripten), `colorama` (pytest: win32),
   `librt` (mypy: non-PyPy). All except `colorama` are installed and were

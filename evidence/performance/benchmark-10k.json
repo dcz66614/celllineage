@@ -1,7 +1,7 @@
 {
   "benchmark": "celllineage 10k detections full audit (P061-T012, A6)",
   "spec_anchor": "PROJECT_BOOK.md section 12.2: P95 <= 5 s on target VM",
-  "generated_at_utc": "2026-12-22T19:44:37.484119+00:00",
+  "generated_at_utc": "2026-12-22T19:50:04.425983+00:00",
   "machine": {
     "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
     "machine": "x86_64",
@@ -18,17 +18,17 @@
       "streamlit": "1.69.0",
       "plotly": "7.2.0"
     },
-    "git_head": "03025d180cec60b1ac2b572885f6772a85f1f1d2",
+    "git_head": "4fa1dbcc8a6fb6dfe00530da46b79688448f726e",
     "loadavg_start": [
-      3.1123046875,
-      2.79541015625,
-      2.1484375
+      1.40673828125,
+      1.6416015625,
+      1.810546875
     ]
   },
   "loadavg_end": [
-    3.1123046875,
-    2.79541015625,
-    2.1484375
+    1.40673828125,
+    1.6416015625,
+    1.810546875
   ],
   "scenarios": [
     {
@@ -48,48 +48,48 @@
       },
       "pipeline": "normalize_table + run_audit(default config) + export JSON",
       "warmup_totals_s": [
-        10.355593069999998
+        0.9666180210001585
       ],
       "runs": 20,
       "run_totals_s": [
-        11.317413514999998,
-        8.49979641600001,
-        8.890096402999987,
-        8.461599820999993,
-        9.354199255000026,
-        8.37611357900002,
-        8.55747151700001,
-        8.48542453799999,
-        8.634196429000013,
-        8.74082721299996,
-        8.371517325999974,
-        8.397491309000003,
-        8.555759775000013,
-        8.418508717000009,
-        8.266739564000005,
-        8.826227689999996,
-        8.291426854000008,
-        10.500905597000013,
-        12.588730569000006,
-        11.70259385199995
+        0.7087051549999615,
+        0.6668488650000199,
+        0.669397183999763,
+        0.6404734889999872,
+        0.665127289000111,
+        0.646828153000115,
+        0.6589435920000142,
+        0.6418859089997113,
+        0.6235048609999012,
+        0.6454142499999307,
+        0.6532495490000656,
+        0.6511136899998746,
+        0.711437290000049,
+        0.6556596289999561,
+        0.6602542590001121,
+        0.6544410480000806,
+        0.646581513000001,
+        0.6792405680000684,
+        0.6406268079997517,
+        0.6417749740001
       ],
       "phase_medians_s": {
-        "normalize_s": 0.1658827985000002,
-        "audit_s": 8.387810904000006,
-        "export_json_s": 0.007558232499988549
+        "normalize_s": 0.17992355249998582,
+        "audit_s": 0.4698576609999918,
+        "export_json_s": 0.007539289499959523
       },
-      "median_s": 8.556615646000012,
-      "p95_s": 11.70259385199995,
-      "min_s": 8.266739564000005,
-      "max_s": 12.588730569000006,
+      "median_s": 0.6538452985000731,
+      "p95_s": 0.7087051549999615,
+      "min_s": 0.6235048609999012,
+      "max_s": 0.711437290000049,
       "p95_limit_s": 5.0,
-      "verdict": "FAIL",
+      "verdict": "PASS",
       "report_summary_check": {
         "detections": 10000.0,
         "tracklets": 200.0,
         "issues": 9.0
       },
-      "cprofile_top_cumulative": "28557752 function calls (28237110 primitive calls) in 19.795 seconds\n\n   Ordered by: cumulative time\n   List reduced from 274 to 15 due to restriction <15>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.001    0.001   20.807   20.807 /home/hatch/workspace/p061-establishment/P061-celllineage/scripts/benchmark_audit.py:205(run_pipeline)\n        1    0.008    0.008   19.520   19.520 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:194(run_audit)\n        1    0.095    0.095   18.906   18.906 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1016(run_motion_rules)\n        1    0.130    0.130   18.553   18.553 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:802(_swap_issues)\n    19900    4.169    0.000   17.800    0.001 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:703(_pair_transitions)\n  2774402    2.591    0.000    4.832    0.000 {built-in method builtins.sum}\n  1401200    1.892    0.000    4.731    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:344(_dist)\n  1363200    1.518    0.000    3.770    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:348(_dist2)\n   681600    1.832    0.000    2.975    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:753(predict)\n        1    0.221    0.221    1.255    1.255 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/normalize.py:132(normalize_table)\n  4203600    1.246    0.000    1.246    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:345(<genexpr>)\n  5509600    1.008    0.000    1.008    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:708(project)\n  4089600    0.986    0.000    0.986    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:349(<genexpr>)\n  2044800    0.912    0.000    0.912    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:759(<genexpr>)\n   364251    0.423    0.000    0.766    0.000 {built-in method builtins.sorted}"
+      "cprofile_top_cumulative": "2956999 function calls (2636357 primitive calls) in 1.692 seconds\n\n   Ordered by: cumulative time\n   List reduced from 288 to 15 due to restriction <15>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.001    0.001    1.724    1.724 /home/hatch/workspace/p061-establishment/P061-celllineage/scripts/benchmark_audit.py:205(run_pipeline)\n        1    0.006    0.006    0.958    0.958 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:194(run_audit)\n        1    0.157    0.157    0.694    0.694 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/normalize.py:132(normalize_table)\n        1    0.000    0.000    0.512    0.512 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:165(_input_sha256)\n    10022    0.011    0.000    0.494    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:141(canonical_json)\n        1    0.005    0.005    0.398    0.398 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1292(run_motion_rules)\n312734/10025    0.261    0.000    0.354    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:115(canonicalize)\n     4053    0.027    0.000    0.334    0.000 {built-in method builtins.sorted}\n    40000    0.096    0.000    0.236    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/normalize.py:48(_as_id)\n        4    0.000    0.000    0.228    0.057 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:157(sha256_canonical)\n        4    0.000    0.000    0.225    0.056 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:152(canonical_json_bytes)\n        1    0.001    0.001    0.222    0.222 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1083(_swap_issues)\n    10023    0.015    0.000    0.186    0.000 /usr/lib/python3.12/json/__init__.py:183(dumps)\n    10023    0.017    0.000    0.168    0.000 /usr/lib/python3.12/json/encoder.py:183(encode)\n        1    0.055    0.055    0.146    0.146 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:774(_transition_entries)"
     },
     {
       "name": "stress_dense",
@@ -108,50 +108,49 @@
       },
       "pipeline": "normalize_table + run_audit(default config) + export JSON",
       "warmup_totals_s": [
-        28.733111804999965,
-        43.34957419299985
+        0.7855686479999804
       ],
       "runs": 20,
       "run_totals_s": [
-        28.090111160999925,
-        32.91828466199996,
-        42.824179026000024,
-        39.23586811100006,
-        41.50823627500006,
-        39.81918987499989,
-        40.10084656599986,
-        57.98861957999986,
-        56.485309696999934,
-        58.74519102399995,
-        45.2040248269999,
-        39.25888163800005,
-        28.636739339000087,
-        28.05142833700006,
-        27.505600430999834,
-        27.522034856000005,
-        28.368829588000153,
-        28.594227185000136,
-        27.48326961900011,
-        28.20945163500005
+        0.8636788830001478,
+        1.0569525279997833,
+        0.6837845140000809,
+        0.6890127770002437,
+        0.6842932579997978,
+        0.6999044959998173,
+        0.7432216709999011,
+        0.7310989019997578,
+        0.7347864409998692,
+        1.7341528219999418,
+        0.6871276049998869,
+        0.8023830340000586,
+        0.7365489180001532,
+        0.6781854030000432,
+        0.7589976369999931,
+        0.6985608989998582,
+        0.8002542960002756,
+        0.7621380030000182,
+        0.7010151449999285,
+        0.6713868030001322
       ],
       "phase_medians_s": {
-        "normalize_s": 0.18139970449993825,
-        "audit_s": 35.87304904450002,
-        "export_json_s": 0.006467849999978625
+        "normalize_s": 0.16639876349995575,
+        "audit_s": 0.5497618905000081,
+        "export_json_s": 0.005652465000025586
       },
-      "median_s": 36.07707638650001,
-      "p95_s": 57.98861957999986,
-      "min_s": 27.48326961900011,
-      "max_s": 58.74519102399995,
+      "median_s": 0.7329426714998135,
+      "p95_s": 1.0569525279997833,
+      "min_s": 0.6713868030001322,
+      "max_s": 1.7341528219999418,
       "p95_limit_s": 5.0,
-      "verdict": "FAIL",
+      "verdict": "PASS",
       "report_summary_check": {
         "detections": 10000.0,
         "tracklets": 250.0,
         "issues": 5.0
       },
-      "cprofile_top_cumulative": "92556383 function calls (92242943 primitive calls) in 60.018 seconds\n\n   Ordered by: cumulative time\n   List reduced from 269 to 15 due to restriction <15>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.001    0.001   63.400   63.400 /home/hatch/workspace/p061-establishment/P061-celllineage/scripts/benchmark_audit.py:205(run_pipeline)\n        1    0.006    0.006   62.658   62.658 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:194(run_audit)\n        1    0.285    0.285   62.111   62.111 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1016(run_motion_rules)\n        1    0.424    0.424   61.633   61.633 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:802(_swap_issues)\n    31125   13.659    0.000   59.001    0.002 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:703(_pair_transitions)\n  9606002    8.710    0.000   15.642    0.000 {built-in method builtins.sum}\n  4865000    6.109    0.000   14.928    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:344(_dist)\n  4731000    5.129    0.000   12.725    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:348(_dist2)\n  2365500    6.149    0.000   10.289    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:753(predict)\n 14595000    3.581    0.000    3.581    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:345(<genexpr>)\n  7096500    3.392    0.000    3.392    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:759(<genexpr>)\n 14193000    3.341    0.000    3.341    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:349(<genexpr>)\n 19173000    3.254    0.000    3.254    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:708(project)\n  1218183    1.436    0.000    1.844    0.000 {built-in method builtins.sorted}\n  1213875    0.604    0.000    1.169    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:836(classify)"
+      "cprofile_top_cumulative": "2850865 function calls (2537425 primitive calls) in 1.693 seconds\n\n   Ordered by: cumulative time\n   List reduced from 283 to 15 due to restriction <15>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    0.001    0.001    1.728    1.728 /home/hatch/workspace/p061-establishment/P061-celllineage/scripts/benchmark_audit.py:205(run_pipeline)\n        1    0.007    0.007    1.062    1.062 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:194(run_audit)\n        1    0.158    0.158    0.641    0.641 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/normalize.py:132(normalize_table)\n        1    0.000    0.000    0.518    0.518 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/audit.py:165(_input_sha256)\n        1    0.008    0.008    0.495    0.495 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1292(run_motion_rules)\n    10014    0.011    0.000    0.487    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:141(canonical_json)\n309444/10017    0.253    0.000    0.338    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:115(canonicalize)\n     4441    0.028    0.000    0.336    0.000 {built-in method builtins.sorted}\n        1    0.003    0.003    0.328    0.328 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:1083(_swap_issues)\n        4    0.000    0.000    0.221    0.055 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:157(sha256_canonical)\n        4    0.000    0.000    0.218    0.054 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/report.py:152(canonical_json_bytes)\n        1    0.086    0.086    0.180    0.180 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/rules_motion.py:774(_transition_entries)\n    40000    0.072    0.000    0.169    0.000 /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/core/normalize.py:48(_as_id)\n    10015    0.015    0.000    0.159    0.000 /usr/lib/python3.12/json/__init__.py:183(dumps)\n    10015    0.014    0.000    0.141    0.000 /usr/lib/python3.12/json/encoder.py:183(encode)"
     }
   ],
-  "overall_verdict": "FAIL"
+  "overall_verdict": "PASS"
 }

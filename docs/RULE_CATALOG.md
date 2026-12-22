@@ -193,6 +193,22 @@ the encounter is already flagged. A clean close crossing, where
 `C_swap >> C_same` and the encounter ratio is above the gate, produces no
 issue at all.
 
+Implementation note (performance only, no semantic change): pair
+transitions are pruned before evaluation only when they provably cannot
+classify. With prediction residuals `r_A`, `r_B` and next-frame
+separation `d`, `C_swap - C_same = 2||d||² + 2 d·(r_A - r_B)`, so a
+positive margin — required for WARN and for ambiguous-improvement
+abstention — needs `||d|| < ||r_A|| + ||r_B||`; this residual bound
+retains far-apart parallel-lane exchanges, whose residuals are about the
+lane separation. Close encounters are bounded by the encounter gate at
+`t` or `t + 1`. An x-sorted sweep per frame enumerates the pairs
+satisfying either bound and evaluates them with the formulas above. The
+noise floor is computed over all evaluated pair transitions exactly as
+defined (`C_same` is the sum of the two per-tracklet residual costs, so
+the quartile sample is unchanged; large pair counts use NumPy float64
+pair sums, the same IEEE addition). Brute-force equivalence tests pin
+the pruned and unpruned issue sets to identical evidence.
+
 Honest boundary (section 9.4): if two cells look identical, the
 post-swap coordinates and motion stay smooth, and there is no appearance
 feature or ground truth, coordinates and IDs alone cannot distinguish a
