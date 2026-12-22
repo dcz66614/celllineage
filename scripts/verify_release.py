@@ -10,6 +10,24 @@ printing one line per problem, on *any* mismatch:
   sorted, duplicate-free, timestamp-normalized, free of forbidden paths
   (``.venv``, caches, ``release/`` itself, ``*.pyc``), and every entry's
   bytes/SHA-256 match the manifest file list;
+- every path named by the manifest, ``source_manifest.csv``,
+  ``SHA256SUMS.txt`` and the zip is a safe relative path: absolute
+  paths, backslashes, empty/``.``/``..`` components are rejected
+  outright, and extraction refuses to write outside its staging
+  directory (T013 review P2-8 -- a ``../`` entry must never be able to
+  escape, however consistent the four listings are);
+- the manifest commit is consistent with the repository (P2-8): the
+  ``commit`` field records the HEAD the bundle was built from, so it
+  need not equal the current HEAD -- committing the bundle itself
+  moves HEAD past it. What must hold, when ``root`` is a git checkout:
+  the commit exists and is an ancestor-or-equal of HEAD; the bundle
+  was built from a clean tree (``working_tree_dirty`` false -- a dirty
+  RC is labelled as such by the builder and must be rebuilt after
+  committing before it can verify); and every manifest file's blob at
+  that commit matches the manifest bytes/SHA-256, proving the commit
+  really is the bundle's source. Without a git checkout the commit
+  can only be checked for 40-hex shape, which the manifest/disk/zip
+  cross-checks still back.
 - ``source_manifest.csv`` rows equal the manifest file list;
 - ``SHA256SUMS.txt`` lists exactly the expected paths and every digest
   matches the file on disk;
@@ -24,8 +42,9 @@ printing one line per problem, on *any* mismatch:
   ``.streamlit/config.toml`` (section 11 / A8), and the MIT license.
 
 ``--self-test`` copies the bundle to a temporary directory and proves the
-verifier catches a one-byte tamper and a truncated zip (both must FAIL)
-while a pristine copy passes. Temporary directories honour ``TMPDIR``.
+verifier catches a one-byte tamper, a truncated zip and a ``../``
+traversal entry (all must FAIL) while a pristine copy passes.
+Temporary directories honour ``TMPDIR``.
 
 Usage (repository root):
     uv run python scripts/verify_release.py [--self-test]
@@ -40,6 +59,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -95,6 +115,108 @@ SPEC_LITERALS = (
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def unsafe_path_reason(path: str) -> str | None:
+    """Why ``path`` is not a safe bundle-relative path, or ``None``.
+
+    Bundle paths are POSIX-style relative paths under the repository
+    root (manifest/CSV/sums) or under the zip entry prefix. Anything
+    that could escape that root -- absolute paths, drive prefixes,
+    backslashes, empty, ``.`` or ``..`` components -- is rejected
+    before the path is ever joined onto a directory (P2-8).
+    """
+    if not path:
+        return "empty path"
+    if "\\" in path:
+        return "backslash in path"
+    if path.startswith("/") or re.match(r"^[A-Za-z]:", path):
+        return "absolute path"
+    for part in path.split("/"):
+        if part in ("", ".", ".."):
+            return f"{part!r} path component"
+    return None
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes] | None:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def manifest_commit_problems(
+    root: Path, manifest: dict[str, object], manifest_map: dict[str, dict[str, object]]
+) -> list[str]:
+    """Check the manifest commit against the repository (see module docstring).
+
+    No-op beyond the caller's 40-hex shape check when ``root`` is not a
+    git checkout or git is unavailable.
+    """
+    if not (root / ".git").exists():
+        return []
+    commit = str(manifest.get("commit", ""))
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return []  # shape already reported by the caller
+    problems: list[str] = []
+    if manifest.get("working_tree_dirty") is not False:
+        problems.append(
+            "MANIFEST working_tree_dirty is not false: bundle was built "
+            "from an uncommitted tree; commit and rebuild before verifying"
+        )
+    exists = _git(root, "cat-file", "-e", f"{commit}^{{commit}}")
+    if exists is None:
+        return problems
+    if exists.returncode != 0:
+        problems.append(f"MANIFEST commit {commit} is not a commit in this repository")
+        return problems
+    ancestor = _git(root, "merge-base", "--is-ancestor", commit, "HEAD")
+    if ancestor is not None and ancestor.returncode != 0:
+        problems.append(
+            f"MANIFEST commit {commit} is not an ancestor of HEAD "
+            "(bundle was built from a different history than this checkout)"
+        )
+    if problems:
+        return problems
+    # Clean build: every manifest file must be byte-identical to its
+    # blob at the recorded commit, or the commit is not the source the
+    # bundle claims. One `git cat-file --batch` for all paths.
+    paths = sorted(manifest_map)
+    try:
+        batch = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "--batch"],
+            input="".join(f"{commit}:{path}\n" for path in paths).encode("utf-8"),
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return problems
+    if batch.returncode != 0:
+        return problems + [
+            f"could not read manifest files at commit {commit} via git cat-file"
+        ]
+    stream = io.BytesIO(batch.stdout)
+    for path in paths:
+        header = stream.readline().decode("utf-8", errors="replace").strip()
+        parts = header.split(" ")
+        if len(parts) != 3 or parts[1] != "blob":
+            problems.append(f"manifest file not a blob at commit {commit}: {path}")
+            continue
+        size = int(parts[2])
+        data = stream.read(size)
+        stream.read(1)  # trailing newline after each batch object
+        entry = manifest_map[path]
+        if len(data) != entry["bytes"] or sha256_bytes(data) != entry["sha256"]:
+            problems.append(
+                f"manifest file differs from commit {commit} blob: {path}"
+            )
+    return problems
 
 
 def read_version(root: Path) -> str | None:
@@ -174,17 +296,21 @@ def verify(root: Path, release_dir: Path) -> list[str]:
         if not isinstance(entry, dict) or not {"path", "bytes", "sha256"} <= set(entry):
             problems.append(f"MANIFEST file entry malformed: {entry!r}")
             continue
-        path = str(entry["path"])
-        if path in manifest_map:
-            problems.append(f"MANIFEST duplicate path: {path}")
-        manifest_map[path] = entry
+        rel_path = str(entry["path"])
+        if rel_path in manifest_map:
+            problems.append(f"MANIFEST duplicate path: {rel_path}")
+        manifest_map[rel_path] = entry
     if [str(e.get("path")) for e in files] != sorted(manifest_map):
         problems.append("MANIFEST files are not sorted by path")
-    for path in manifest_map:
-        if any(part in FORBIDDEN_PARTS for part in path.split("/")):
-            problems.append(f"MANIFEST contains forbidden path: {path}")
-        if path.endswith(FORBIDDEN_SUFFIXES):
-            problems.append(f"MANIFEST contains forbidden suffix: {path}")
+    for rel_path in manifest_map:
+        reason = unsafe_path_reason(rel_path)
+        if reason is not None:
+            problems.append(f"MANIFEST contains unsafe path ({reason}): {rel_path}")
+        if any(part in FORBIDDEN_PARTS for part in rel_path.split("/")):
+            problems.append(f"MANIFEST contains forbidden path: {rel_path}")
+        if rel_path.endswith(FORBIDDEN_SUFFIXES):
+            problems.append(f"MANIFEST contains forbidden suffix: {rel_path}")
+    problems.extend(manifest_commit_problems(root, manifest, manifest_map))
 
     # Zip bytes vs manifest.
     zip_bytes = zip_path.read_bytes()
@@ -215,14 +341,19 @@ def verify(root: Path, release_dir: Path) -> list[str]:
             if len(row) != 3:
                 problems.append(f"source_manifest.csv malformed row: {row!r}")
                 continue
+            reason = unsafe_path_reason(row[0])
+            if reason is not None:
+                problems.append(
+                    f"source_manifest.csv contains unsafe path ({reason}): {row[0]}"
+                )
             csv_map[row[0]] = (row[1], row[2])
         if set(csv_map) != set(manifest_map):
             problems.append("source_manifest.csv paths != MANIFEST paths")
-        for path, entry in manifest_map.items():
-            if path in csv_map and csv_map[path] != (
+        for rel_path, entry in manifest_map.items():
+            if rel_path in csv_map and csv_map[rel_path] != (
                 str(entry["bytes"]), str(entry["sha256"])
             ):
-                problems.append(f"source_manifest.csv mismatch for {path}")
+                problems.append(f"source_manifest.csv mismatch for {rel_path}")
 
     # SHA256SUMS.txt: exact expected set, digests match disk.
     sums_seen: dict[str, str] = {}
@@ -242,6 +373,10 @@ def verify(root: Path, release_dir: Path) -> list[str]:
             f"{sorted(expected_sums_paths(version))}"
         )
     for rel, digest in sums_seen.items():
+        reason = unsafe_path_reason(rel)
+        if reason is not None:
+            problems.append(f"SHA256SUMS.txt contains unsafe path ({reason}): {rel}")
+            continue
         target = (
             release_dir / rel[len("release/"):]
             if rel.startswith("release/")
@@ -252,16 +387,19 @@ def verify(root: Path, release_dir: Path) -> list[str]:
         elif sha256_bytes(target.read_bytes()) != digest:
             problems.append(f"SHA256SUMS.txt digest mismatch: {rel}")
 
-    # Manifest vs working tree on disk.
-    for path, entry in manifest_map.items():
-        target = root / path
+    # Manifest vs working tree on disk. Unsafe paths were already
+    # reported and are never joined onto the root.
+    for rel_path, entry in manifest_map.items():
+        if unsafe_path_reason(rel_path) is not None:
+            continue
+        target = root / rel_path
         if not target.is_file():
-            problems.append(f"manifest file missing on disk: {path}")
+            problems.append(f"manifest file missing on disk: {rel_path}")
             continue
         data = target.read_bytes()
         if len(data) != entry["bytes"] or sha256_bytes(data) != entry["sha256"]:
             problems.append(
-                f"disk file differs from manifest (rebuild needed): {path}"
+                f"disk file differs from manifest (rebuild needed): {rel_path}"
             )
 
     # Zip contents vs manifest; extraction + key files + spec literals.
@@ -293,6 +431,12 @@ def verify(root: Path, release_dir: Path) -> list[str]:
                 )
             rel = info.filename[len(prefix):] if info.filename.startswith(prefix) \
                 else info.filename
+            reason = unsafe_path_reason(info.filename) or unsafe_path_reason(rel)
+            if reason is not None:
+                problems.append(
+                    f"zip contains unsafe path ({reason}): {info.filename}"
+                )
+                continue
             if any(part in FORBIDDEN_PARTS for part in rel.split("/")):
                 problems.append(f"zip contains forbidden path: {info.filename}")
             try:
@@ -311,7 +455,16 @@ def verify(root: Path, release_dir: Path) -> list[str]:
     with tempfile.TemporaryDirectory(prefix="celllineage-verify-") as staging:
         extract_root = Path(staging) / f"celllineage-{version}"
         for rel, data in extracted.items():
-            target = extract_root / rel
+            # Defence in depth: unsafe entries were rejected above and
+            # never reach `extracted`, but extraction still refuses to
+            # write outside the staging directory.
+            if unsafe_path_reason(rel) is not None:
+                problems.append(f"refusing to extract unsafe path: {rel}")
+                continue
+            target = (extract_root / rel).resolve()
+            if not target.is_relative_to(extract_root.resolve()):
+                problems.append(f"refusing to extract outside staging: {rel}")
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         for key_file in KEY_FILES:
@@ -360,8 +513,8 @@ def self_test(root: Path, release_dir: Path) -> list[str]:
         truncated = base / "truncated"
         shutil.copytree(release_dir, truncated)
         zip_path = truncated / zip_name
-        data = zip_path.read_bytes()
-        zip_path.write_bytes(data[: len(data) // 2])
+        zip_data = zip_path.read_bytes()
+        zip_path.write_bytes(zip_data[: len(zip_data) // 2])
         problems = verify(root, truncated)
         print(f"self-test truncated zip: "
               f"{'correctly FAIL' if problems else 'NOT CAUGHT'} "
@@ -370,6 +523,30 @@ def self_test(root: Path, release_dir: Path) -> list[str]:
             print(f"  - {problem}")
         if not problems:
             failures.append("truncated zip was not caught")
+
+        traversal = base / "traversal"
+        shutil.copytree(release_dir, traversal)
+        zip_path = traversal / zip_name
+        with zipfile.ZipFile(io.BytesIO(zip_path.read_bytes())) as source:
+            entries = [(info, source.read(info.filename)) for info in source.infolist()]
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for info, entry_data in entries:
+                archive.writestr(info, entry_data)
+            evil = zipfile.ZipInfo(
+                f"celllineage-{version}/../../evil.txt", date_time=ZIP_DATE_TIME
+            )
+            archive.writestr(evil, b"escape")
+        zip_path.write_bytes(buffer.getvalue())
+        problems = verify(root, traversal)
+        caught = any("unsafe path" in problem for problem in problems)
+        print(f"self-test ../ traversal entry: "
+              f"{'correctly FAIL' if caught else 'NOT CAUGHT'} "
+              f"({len(problems)} problem(s))")
+        for problem in problems:
+            print(f"  - {problem}")
+        if not caught:
+            failures.append("../ traversal entry was not caught as unsafe")
     return failures
 
 
@@ -396,7 +573,8 @@ def main(argv: list[str] | None = None) -> int:
         if failures:
             print(f"SELF-TEST FAIL: {failures}")
             return 1
-        print("SELF-TEST PASS: pristine verifies; tamper and truncation caught")
+        print("SELF-TEST PASS: pristine verifies; tamper, truncation and "
+              "traversal caught")
     return 0
 
 

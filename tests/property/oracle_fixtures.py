@@ -18,6 +18,13 @@ Expected-set conventions
   closing edge, and a multiple-parents child necessarily has an
   inconsistent parent value; the row scan surfaces those secondary issues
   so a correct auditor is not penalised for reporting them.
+* Time order (FR-05): within one tracklet the timestamp must strictly
+  increase with frame.  The scan compares successive timestamped frames
+  (rows without a timestamp are skipped; a frame with duplicate rows is
+  represented by its first timestamped row).  A decrease expects
+  ``TIME.TIMESTAMP_REVERSAL`` ERROR and an equal timestamp across two
+  distinct frames expects the same rule at WARN, both scored in the
+  ``time_gap`` class (the section 12.1 time break / reversal class).
 * Observable swap expects one ``MOTION.PAIRWISE_ID_SWAP_CANDIDATE`` WARN.
   Unobservable swap expects no issue and one abstention
   (``UNDETERMINED``): confirming a swap there is a failure, while an
@@ -80,6 +87,7 @@ RULE_CATEGORY: dict[str, str] = {
     "STRUCT.LINEAGE_CYCLE": "parent_division",
     "STRUCT.DIVISION_COUNT": "parent_division",
     "TIME.GAP_EXCEEDED": "time_gap",
+    "TIME.TIMESTAMP_REVERSAL": "time_gap",
     "MOTION.PAIRWISE_ID_SWAP_CANDIDATE": "observable_swap",
     "MOTION.OUTLIER": "motion_outlier",
 }
@@ -94,6 +102,7 @@ _RULE_SEVERITY: dict[str, str] = {
     "STRUCT.LINEAGE_CYCLE": "ERROR",
     "STRUCT.DIVISION_COUNT": "ERROR",
     "TIME.GAP_EXCEEDED": "WARN",
+    "TIME.TIMESTAMP_REVERSAL": "ERROR",
     "MOTION.PAIRWISE_ID_SWAP_CANDIDATE": "WARN",
 }
 
@@ -155,13 +164,18 @@ def _sorted_ids(ids: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(set(ids), key=_sort_key))
 
 
-def _issue(rule_id: str, track_ids: Iterable[str], frame_range: tuple[int, int]) -> ExpectedIssue:
+def _issue(
+    rule_id: str,
+    track_ids: Iterable[str],
+    frame_range: tuple[int, int],
+    severity: str | None = None,
+) -> ExpectedIssue:
     return ExpectedIssue(
         rule_id=rule_id,
         category=category_of_rule(rule_id),
         track_ids=_sorted_ids(track_ids),
         frame_range=(int(frame_range[0]), int(frame_range[1])),
-        severity=_RULE_SEVERITY[rule_id],
+        severity=severity if severity is not None else _RULE_SEVERITY[rule_id],
     )
 
 
@@ -294,6 +308,38 @@ def _scan_rows(rows: Sequence[Mapping[str, Any]]) -> set[ExpectedIssue]:
         for prev, curr in zip(frames, frames[1:], strict=False):
             if curr - prev > MAX_GAP_FRAMES + 1:
                 issues.add(_issue("TIME.GAP_EXCEEDED", [track_id], (prev, curr)))
+
+    # Time order (FR-05): timestamp strictly increasing with frame.
+    # Successive timestamped frames are compared; untimestamped rows are
+    # skipped and a duplicated frame keeps its first timestamped row.
+    for track_id, track_rows in by_track.items():
+        stamp_by_frame: dict[int, float] = {}
+        for row in track_rows:
+            stamp = row.get("timestamp")
+            if stamp is None:
+                continue
+            stamp_by_frame.setdefault(int(row["frame"]), float(stamp))
+        stamped = sorted(stamp_by_frame.items())
+        for (prev_frame, prev_stamp), (curr_frame, curr_stamp) in zip(
+            stamped, stamped[1:], strict=False
+        ):
+            if curr_stamp < prev_stamp:
+                issues.add(
+                    _issue(
+                        "TIME.TIMESTAMP_REVERSAL",
+                        [track_id],
+                        (prev_frame, curr_frame),
+                    )
+                )
+            elif curr_stamp == prev_stamp:
+                issues.add(
+                    _issue(
+                        "TIME.TIMESTAMP_REVERSAL",
+                        [track_id],
+                        (prev_frame, curr_frame),
+                        severity="WARN",
+                    )
+                )
 
     return issues
 

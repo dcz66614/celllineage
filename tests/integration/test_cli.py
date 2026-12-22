@@ -100,7 +100,11 @@ def test_audit_smoke_exports_three_files_and_validates(
     raw_sha = hashlib.sha256(SMOKE_CSV.read_bytes()).hexdigest()
     assert report["run_metadata"]["input_file_sha256"] == raw_sha
     assert report["run_metadata"]["input_file_name"] == "smoke.csv"
-    assert f"input_sha256={raw_sha}" in summary_line
+    # P2-7: stdout names the raw-file hash input_file_sha256, distinct
+    # from the report's top-level normalized-input input_sha256.
+    assert f"input_file_sha256={raw_sha}" in summary_line
+    assert f" input_sha256={raw_sha}" not in summary_line
+    assert report["input_sha256"] != raw_sha
     assert report["run_metadata"]["report_hash"] == report_hash(report)
 
     assert main(["validate-report", str(output / "report.json")]) == 0
@@ -378,6 +382,23 @@ def test_validate_report_tampered_issue_fails_hash_check(
 
     assert main(["validate-report", str(broken)]) == 1
     assert "report_hash" in capsys.readouterr().out
+
+
+def test_validate_report_missing_hash_is_invalid_not_skipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """P2-5: deleting run_metadata.report_hash must fail closed."""
+    report_path = _valid_report_file(tmp_path)
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    del data["run_metadata"]["report_hash"]
+    data["summary"]["detections"] = 99999
+    broken = tmp_path / "no-hash.json"
+    broken.write_text(json.dumps(data), encoding="utf-8")
+    capsys.readouterr()  # drain the audit summary line
+
+    assert main(["validate-report", str(broken)]) == 1
+    out = capsys.readouterr().out
+    assert "report_hash" in out
 
 
 def test_validate_report_missing_and_bad_json_exit_two(

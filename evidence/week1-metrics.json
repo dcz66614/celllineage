@@ -1,7 +1,7 @@
 {
-  "commit": "7cdc771c6b70ce4d0832874e3f09a2f8cab434e3",
+  "commit": "ffb30b5426ccaf4b8b5e2420dd45ad9d4ecd1471",
   "config": {
-    "audit_seconds_for_500_fixtures": 39.193,
+    "audit_seconds_for_500_fixtures": 3.445,
     "max_gap_frames_default": 2,
     "pipeline": "normalize_table(IDENTITY_COLUMN_MAP) -> run_audit() defaults",
     "ruleset": "default-v1"
@@ -88,8 +88,8 @@
       "value": 1.0
     }
   },
-  "generated_at": "2026-12-22T18:55:36.199483+00:00",
-  "generator_version": "1.0.0",
+  "generated_at": "2026-12-22T20:03:33.658737+00:00",
+  "generator_version": "1.1.0",
   "hard_invariants": {
     "compared_fields": [
       "rule_id",
@@ -110,7 +110,8 @@
       "STRUCT.MULTIPLE_PARENTS",
       "STRUCT.LINEAGE_CYCLE",
       "STRUCT.DIVISION_COUNT",
-      "TIME.GAP_EXCEEDED"
+      "TIME.GAP_EXCEEDED",
+      "TIME.TIMESTAMP_REVERSAL"
     ]
   },
   "limitations": "PROJECT_BOOK 12.3: these metrics cover only the synthetic fault model generated for P061; they are not real-microscopy accuracy and do not imply all real ID switches are identifiable. Unobservable swaps must remain UNDETERMINED.",
@@ -142,10 +143,10 @@
       }
     },
     "manifest_file": "evidence/synthetic_manifest.json",
-    "manifest_file_payload_sha256": "4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a",
-    "manifest_file_sha256": "89d9f918f4b66f51e1ea28b70c5362087ff5a43510519c89fd9d058ce6fb6d6e",
+    "manifest_file_payload_sha256": "e9225323572c483ba6497d6b687e8032bc06f2605789561841d03227e3cb6dc7",
+    "manifest_file_sha256": "1ef0897e201139b16769fd2cc2c5a742f6a5123cf3152825ba8a9136a28158b0",
     "payload_matches_manifest_file": true,
-    "payload_sha256": "4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a"
+    "payload_sha256": "e9225323572c483ba6497d6b687e8032bc06f2605789561841d03227e3cb6dc7"
   },
   "overall": "PASS",
   "schema": "celllineage.week1_metrics/1",

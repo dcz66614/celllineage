@@ -173,10 +173,57 @@ def _mutated(mutator: Any) -> dict[str, Any]:
         lambda d: d["issues"].append(deepcopy(d["issues"][0])),
         lambda d: d["graph"].update(nodes=[{"sequence_id": "SYN-001"}]),
         lambda d: d.update(issues="none"),
+        # P2-5 fail-closed: hash/metadata/summary/graph tampering.
+        lambda d: d["run_metadata"].pop("report_hash"),
+        lambda d: d["run_metadata"].update(report_hash="0" * 64),
+        lambda d: d["run_metadata"].pop("generated_at"),
+        lambda d: d["run_metadata"].update(severity_counts={"ERROR": 99}),
+        lambda d: d["summary"].update(detections=99999),
+        lambda d: d["summary"].update(tracklets=d["summary"]["tracklets"] + 1),
+        lambda d: d["summary"].update(sequences=d["summary"]["sequences"] + 1),
+        lambda d: d["summary"].update(
+            lineage_components=d["summary"]["lineage_components"] + 1
+        ),
+        lambda d: d["graph"]["nodes"].append(deepcopy(d["graph"]["nodes"][0])),
+        lambda d: d["graph"]["nodes"][0].update(start_frame=99, end_frame=1),
+        lambda d: d["graph"]["edges"].append(deepcopy(d["graph"]["edges"][0])),
+        lambda d: d["graph"]["edges"][0].update(child_track_id="no-such-track"),
+        lambda d: d["graph"]["nodes"][1].update(parent_track_id=None),
+        lambda d: d["issues"][0].update(evidence={}),
     ],
 )
 def test_report_schema_negative(mutator: Any) -> None:
     assert validate_report_dict(_mutated(mutator)) != []
+
+
+def test_validate_report_fail_closed_on_review_probe() -> None:
+    """T013 P2-5 probe: deleted hash + edited summary/graph must fail."""
+
+    def tamper(data: dict[str, Any]) -> None:
+        data["run_metadata"].pop("report_hash")
+        data["summary"].update(detections=99999, tracklets=99999)
+        data["graph"]["nodes"].append(deepcopy(data["graph"]["nodes"][0]))
+        data["graph"]["nodes"][0].update(start_frame=99, end_frame=1)
+
+    problems = validate_report_dict(_mutated(tamper))
+    assert problems
+    assert any("report_hash" in problem for problem in problems)
+    assert any("duplicate graph node" in problem for problem in problems)
+    assert any("start_frame" in problem for problem in problems)
+
+
+def test_validate_report_recount_catches_rehashed_tamper() -> None:
+    """Even with a recomputed hash, summary/graph edits fail the recount."""
+
+    def tamper(data: dict[str, Any]) -> None:
+        data["summary"]["tracklets"] += 1
+        data["graph"]["nodes"][0].update(start_frame=99, end_frame=1)
+        data["run_metadata"]["report_hash"] = report_hash(data)
+
+    problems = validate_report_dict(_mutated(tamper))
+    assert any("summary.tracklets" in problem for problem in problems)
+    assert any("start_frame" in problem for problem in problems)
+    assert not any("report_hash" in problem for problem in problems)
 
 
 def test_validate_report_dict_rejects_non_object() -> None:
@@ -331,6 +378,48 @@ def test_export_reread_counts_agree(tmp_path: Path) -> None:
     assert str(report.summary.error_count) in page
     for issue in report.issues:
         assert issue.issue_id in page
+
+
+def test_issues_csv_escapes_formula_injection(tmp_path: Path) -> None:
+    """P2-6: cells starting with =/+/-/@ get a single-quote prefix."""
+    from celllineage.core.types import AuditReport
+
+    payload = "=2+5+cmd|' /C calc'!A0"
+    issues = tuple(
+        Issue(
+            issue_id=f"SYN-001:TEST.FORMULA:{index}",
+            rule_id="TEST.FORMULA",
+            severity=Severity.WARN,
+            sequence_id=f"{lead}sequence",
+            track_ids=(payload if index == 0 else f"{lead}track",),
+            frame_range=(0, 1),
+            evidence={"source_rows": [2]},
+            explanation=f"{lead}explanation",
+            limitations=(f" {lead}limitation",),
+        )
+        for index, lead in enumerate(("=", "+", "-", "@"))
+    )
+    report = AuditReport(
+        project_version="0.1.0",
+        input_sha256="0" * 64,
+        config_sha256="1" * 64,
+        issues=issues,
+    )
+    manifest = export_report(report, tmp_path, formats=("csv",))
+    with manifest.files["csv"].open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 4
+    by_lead = {row["sequence_id"][1]: row for row in rows}
+    assert set(by_lead) == {"=", "+", "-", "@"}
+    for lead, row in by_lead.items():
+        assert row["sequence_id"] == f"'{lead}sequence"
+        assert row["explanation"] == f"'{lead}explanation"
+        assert row["limitations"] == f"' {lead}limitation"
+        assert row["track_ids"].startswith("'")
+    assert by_lead["="]["track_ids"] == "'" + payload
+    # Ordinary cells are untouched.
+    assert by_lead["="]["rule_id"] == "TEST.FORMULA"
+    assert by_lead["="]["frame_start"] == "0"
 
 
 def test_html_has_no_external_resources_and_states_boundary(

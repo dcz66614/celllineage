@@ -44,8 +44,9 @@
     "parent_division/multiple_parents": 18,
     "parent_division/parent_not_found": 18,
     "parent_division/parent_time_order": 18,
-    "time_gap/gap_after_division": 35,
-    "time_gap/internal_gap": 35,
+    "time_gap/gap_after_division": 23,
+    "time_gap/internal_gap": 23,
+    "time_gap/timestamp_reversal": 24,
     "unobservable_swap/co_moving_tiny_offset": 20,
     "unobservable_swap/shallow_crossing": 30
   },
@@ -453,7 +454,7 @@
     "SYN-0499"
   ],
   "fixture_count": 500,
-  "generator_version": "1.0.0",
+  "generator_version": "1.1.0",
   "holdout_count": 100,
   "holdout_ids": [
     "SYN-0005",
@@ -566,9 +567,9 @@
   "max_gap_frames": 2,
   "schema": "celllineage.synthetic_manifest/1",
   "seed": 20261129,
-  "sha256": "4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a",
+  "sha256": "e9225323572c483ba6497d6b687e8032bc06f2605789561841d03227e3cb6dc7",
   "sha256_scope": "canonical JSON payload of {seed, generator_version, fixtures}",
   "split_rule": "holdout iff numeric fixture id % 5 == 0 (20% holdout, 80% dev); ids assigned in stratified blocks of 50, shuffled within block",
-  "total_detections": 36529,
+  "total_detections": 36514,
   "unobservable_count": 50
 }

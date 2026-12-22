@@ -77,6 +77,18 @@ def _split_scores(
     assert subset
     scores: dict[str, Any] = score_predictions(subset, predicted)
     swap = scores["per_category"]["observable_swap"]
+    # Clean-fixture UNDETERMINED abstentions are reported separately: they
+    # are not false positives (no ERROR/WARN), but their count must stay
+    # visible so widening abstention cannot silently tax clean data.
+    clean_undetermined = sum(
+        1
+        for fixture in subset
+        if fixture.category == "clean"
+        for issue in predicted[fixture.fixture_id]
+        if issue.rule_id == RULE_PAIRWISE_ID_SWAP_CANDIDATE
+        and issue.severity is Severity.UNDETERMINED
+    )
+    print(f"[motion-oracle:{split}] clean_undetermined_issues={clean_undetermined}")
     print(
         f"[motion-oracle:{split}] fixtures={len(subset)} "
         f"swap tp={swap['tp']} fp={swap['fp']} fn={swap['fn']} "

@@ -32,11 +32,28 @@ Contract for downstream tasks (T008 CLI ``validate-report``, T009/T010 UI):
   scripts, no external resources of any kind (A8).
 - ``validate_report_dict(data) -> list[str]`` -- schema validation for the
   CLI ``validate-report`` command. Returns a list of human-readable
-  problems; an empty list means valid. Beyond field/type checks it
-  verifies the severity enum, the ``celllineage.report/1`` schema string,
-  64-hex input/config hashes, unique ``issue_id`` values, and that the
-  summary severity counts match a recount of the issues (with
-  ``undetermined_count`` counting ``UNDETERMINED`` + ``UNASSESSED``).
+  problems; an empty list means valid. It is fail-closed about internal
+  consistency (T013 review P2-5): beyond field/type checks it verifies
+  the severity enum, the ``celllineage.report/1`` schema string, 64-hex
+  input/config hashes, unique ``issue_id`` values, non-empty issue
+  evidence, the required ``run_metadata`` keys, that the summary counts
+  match a recount of the issues and the graph (tracklets, sequences,
+  lineage components; ``undetermined_count`` counts ``UNDETERMINED`` +
+  ``UNASSESSED``), graph node/edge consistency (no duplicate nodes or
+  edges, ``start_frame <= end_frame``, every edge child is a node, node
+  parent declarations match the edge set), and that
+  ``run_metadata.report_hash`` is present and equals the recomputed
+  stable hash -- a missing or mismatched hash is invalid, never skipped.
+  The hash is tamper-evidence, not a signature: it catches edits that do
+  not recompute it, and the consistency recounts catch summary/graph
+  edits even when the hash is recomputed, but ``summary.detections``
+  cannot be recounted from the report alone (nodes carry no detection
+  count), so a fully re-hashed forgery of that one count is out of
+  scope for this validator.
+- ``issues.csv`` cells are formula-injection escaped (P2-6): a cell
+  whose first non-blank character is one of ``= + - @`` is prefixed
+  with a single quote so a spreadsheet cannot execute it as a formula
+  when a shared report is opened.
 
 Issue ordering (shared with :mod:`celllineage.core.audit`): by
 ``(sequence_id, rule_id, track_ids, frame_range, severity, issue_id)``
@@ -263,6 +280,24 @@ def _render_json(report: AuditReport) -> str:
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
+_FORMULA_LEAD_CHARS = ("=", "+", "-", "@")
+
+
+def _csv_cell(value: Any) -> Any:
+    """Escape one ``issues.csv`` cell against spreadsheet formula injection.
+
+    Track ids, sequence ids and explanations are attacker-controllable
+    text from the input table; a cell starting with ``=``/``+``/``-``/``
+    ``@`` (after optional blanks, which spreadsheets trim) would be
+    evaluated as a formula when the shared CSV is opened. Prefixing a
+    single quote forces text interpretation. Non-string cells (frame
+    numbers) pass through unchanged.
+    """
+    if isinstance(value, str) and value.lstrip(" \t\r\n").startswith(_FORMULA_LEAD_CHARS):
+        return "'" + value
+    return value
+
+
 def _render_csv(report: AuditReport) -> str:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
@@ -271,16 +306,19 @@ def _render_csv(report: AuditReport) -> str:
         frame_start, frame_end = issue.frame_range if issue.frame_range is not None else ("", "")
         writer.writerow(
             [
-                issue.issue_id,
-                issue.rule_id,
-                issue.severity.value,
-                issue.sequence_id,
-                ";".join(issue.track_ids),
-                frame_start,
-                frame_end,
-                canonical_json(issue.evidence),
-                issue.explanation,
-                " | ".join(issue.limitations),
+                _csv_cell(cell)
+                for cell in (
+                    issue.issue_id,
+                    issue.rule_id,
+                    issue.severity.value,
+                    issue.sequence_id,
+                    ";".join(issue.track_ids),
+                    frame_start,
+                    frame_end,
+                    canonical_json(issue.evidence),
+                    issue.explanation,
+                    " | ".join(issue.limitations),
+                )
             ]
         )
     return buffer.getvalue()
@@ -494,6 +532,20 @@ _ISSUE_KEYS = {
 }
 _NODE_KEYS = {"sequence_id", "track_id", "start_frame", "end_frame", "parent_track_id"}
 _EDGE_KEYS = {"sequence_id", "parent_track_id", "child_track_id"}
+#: ``run_metadata`` keys every report produced by ``run_audit`` carries.
+#: Extra keys are allowed (the CLI adds raw-file provenance), but these
+#: must be present -- in particular ``report_hash``, whose absence used
+#: to make validation fail open on tampered reports (P2-5).
+_REQUIRED_METADATA_KEYS = {
+    "ruleset",
+    "package_version",
+    "python_version",
+    "generated_at",
+    "severity_counts",
+    "undetermined_count_basis",
+    "conflicting_duplicate_issue_ids_discarded",
+    "report_hash",
+}
 
 
 def _is_int(value: Any) -> bool:
@@ -518,16 +570,51 @@ def _check_non_finite(errors: list[str], where: str, value: Any) -> None:
             _check_non_finite(errors, f"{where}[{index}]", item)
 
 
+def _recount_lineage_components(
+    node_keys: set[tuple[str, str]], edge_keys: set[tuple[str, str, str]]
+) -> int:
+    """Weakly connected components over graph nodes, summed per sequence.
+
+    Mirrors ``core.graph.lineage_component_count``: an edge to a parent
+    absent from the table does not merge components, so a child of an
+    external parent is its own component unless linked otherwise.
+    """
+    neighbours: dict[tuple[str, str], set[tuple[str, str]]] = {
+        key: set() for key in node_keys
+    }
+    for sequence_id, parent_id, child_id in edge_keys:
+        parent_key = (sequence_id, parent_id)
+        child_key = (sequence_id, child_id)
+        if parent_key in neighbours and child_key in neighbours:
+            neighbours[parent_key].add(child_key)
+            neighbours[child_key].add(parent_key)
+    unseen = set(node_keys)
+    components = 0
+    while unseen:
+        components += 1
+        stack = [unseen.pop()]
+        while stack:
+            current = stack.pop()
+            for neighbour in neighbours[current]:
+                if neighbour in unseen:
+                    unseen.discard(neighbour)
+                    stack.append(neighbour)
+    return components
+
+
 def validate_report_dict(data: Any) -> list[str]:
     """Validate a parsed report document against ``celllineage.report/1``.
 
     Returns a list of problems (empty when valid); never raises on bad
-    input, so the CLI can print every problem at once. Checks, beyond
-    presence/types: the schema string, 64-hex input/config hashes, the
-    severity enum, frame-range sanity, unique issue ids, graph node/edge
-    shapes, absence of non-finite numbers, and summary severity counts
-    matching a recount (``undetermined_count`` = UNDETERMINED + UNASSESSED;
-    INFO issues count toward none of the three).
+    input, so the CLI can print every problem at once. Fail-closed
+    (P2-5): checks, beyond presence/types, the schema string, 64-hex
+    input/config hashes, the severity enum, frame-range sanity, unique
+    issue ids, non-empty evidence, absence of non-finite numbers,
+    summary counts matching recounts of the issues and graph
+    (``undetermined_count`` = UNDETERMINED + UNASSESSED; INFO issues
+    count toward none of the three), graph internal consistency, the
+    required ``run_metadata`` keys, and ``run_metadata.report_hash``
+    present and equal to the recomputed stable hash.
     """
     errors: list[str] = []
     if not isinstance(data, Mapping):
@@ -544,8 +631,34 @@ def validate_report_dict(data: Any) -> list[str]:
             errors.append(
                 f"report.{field_name}: expected 64 lowercase hex characters, got {value!r}"
             )
-    if not isinstance(data.get("run_metadata"), Mapping):
+    metadata = data.get("run_metadata")
+    if not isinstance(metadata, Mapping):
         errors.append("report.run_metadata: expected an object")
+        metadata = {}
+    else:
+        for key in sorted(_REQUIRED_METADATA_KEYS - set(metadata)):
+            errors.append(f"report.run_metadata: missing required field {key!r}")
+        for key in (
+            "ruleset",
+            "package_version",
+            "python_version",
+            "generated_at",
+            "undetermined_count_basis",
+        ):
+            if key in metadata and (
+                not isinstance(metadata[key], str) or not metadata[key]
+            ):
+                errors.append(f"report.run_metadata.{key}: expected a non-empty string")
+        discarded = metadata.get("conflicting_duplicate_issue_ids_discarded")
+        if "conflicting_duplicate_issue_ids_discarded" in metadata and (
+            not isinstance(discarded, int)
+            or isinstance(discarded, bool)
+            or discarded < 0
+        ):
+            errors.append(
+                "report.run_metadata.conflicting_duplicate_issue_ids_discarded: "
+                f"expected a non-negative integer, got {discarded!r}"
+            )
 
     summary = data.get("summary")
     if not isinstance(summary, Mapping):
@@ -565,6 +678,7 @@ def validate_report_dict(data: Any) -> list[str]:
         issues = []
     seen_ids: set[str] = set()
     recount = {"error_count": 0, "warning_count": 0, "undetermined_count": 0}
+    severity_recount = {member.value: 0 for member in Severity}
     for index, issue in enumerate(issues):
         where = f"report.issues[{index}]"
         if not isinstance(issue, Mapping):
@@ -587,12 +701,14 @@ def validate_report_dict(data: Any) -> list[str]:
                 f"{where}.severity: expected one of "
                 f"{sorted(member.value for member in Severity)}, got {severity!r}"
             )
-        elif severity == Severity.ERROR.value:
-            recount["error_count"] += 1
-        elif severity == Severity.WARN.value:
-            recount["warning_count"] += 1
-        elif severity in (Severity.UNDETERMINED.value, Severity.UNASSESSED.value):
-            recount["undetermined_count"] += 1
+        else:
+            severity_recount[severity] += 1
+            if severity == Severity.ERROR.value:
+                recount["error_count"] += 1
+            elif severity == Severity.WARN.value:
+                recount["warning_count"] += 1
+            elif severity in (Severity.UNDETERMINED.value, Severity.UNASSESSED.value):
+                recount["undetermined_count"] += 1
         track_ids = issue.get("track_ids")
         if not isinstance(track_ids, list) or not all(
             isinstance(track_id, str) for track_id in track_ids
@@ -609,8 +725,13 @@ def validate_report_dict(data: Any) -> list[str]:
                 f"{where}.frame_range: expected null or [start, end] with "
                 f"0 <= start <= end, got {frame_range!r}"
             )
-        if not isinstance(issue.get("evidence"), Mapping):
+        evidence = issue.get("evidence")
+        if not isinstance(evidence, Mapping):
             errors.append(f"{where}.evidence: expected an object")
+        elif not evidence:
+            errors.append(
+                f"{where}.evidence: expected a non-empty minimal evidence witness"
+            )
         limitations = issue.get("limitations")
         if not isinstance(limitations, list) or not all(
             isinstance(item, str) for item in limitations
@@ -623,44 +744,187 @@ def validate_report_dict(data: Any) -> list[str]:
             errors.append(
                 f"report.summary.{key}: summary says {summary[key]} but issues recount to {counted}"
             )
+    recorded_counts = metadata.get("severity_counts")
+    if "severity_counts" in metadata:
+        if not isinstance(recorded_counts, Mapping):
+            errors.append("report.run_metadata.severity_counts: expected an object")
+        elif dict(recorded_counts) != severity_recount:
+            errors.append(
+                "report.run_metadata.severity_counts: "
+                f"{dict(recorded_counts)!r} does not match the issues recount "
+                f"{severity_recount!r}"
+            )
 
     graph = data.get("graph")
     if not isinstance(graph, Mapping):
         errors.append("report.graph: expected an object")
+        graph = {}
     else:
         _check_keys(errors, "report.graph", graph, {"nodes", "edges"})
-        nodes = graph.get("nodes")
-        if not isinstance(nodes, list):
-            errors.append("report.graph.nodes: expected a list")
-        else:
-            for index, node in enumerate(nodes):
-                where = f"report.graph.nodes[{index}]"
-                if not isinstance(node, Mapping):
-                    errors.append(f"{where}: expected an object")
-                    continue
-                _check_keys(errors, where, node, _NODE_KEYS)
-                for field_name in ("sequence_id", "track_id"):
-                    if not isinstance(node.get(field_name), str) or not node.get(field_name):
-                        errors.append(f"{where}.{field_name}: expected a non-empty string")
-                for field_name in ("start_frame", "end_frame"):
-                    if not _is_int(node.get(field_name)) or node[field_name] < 0:
-                        errors.append(f"{where}.{field_name}: expected a non-negative integer")
-                parent = node.get("parent_track_id")
-                if parent is not None and not isinstance(parent, str):
-                    errors.append(f"{where}.parent_track_id: expected a string or null")
-        edges = graph.get("edges")
-        if not isinstance(edges, list):
-            errors.append("report.graph.edges: expected a list")
-        else:
-            for index, edge in enumerate(edges):
-                where = f"report.graph.edges[{index}]"
-                if not isinstance(edge, Mapping):
-                    errors.append(f"{where}: expected an object")
-                    continue
-                _check_keys(errors, where, edge, _EDGE_KEYS)
-                for field_name in sorted(_EDGE_KEYS):
-                    if not isinstance(edge.get(field_name), str) or not edge.get(field_name):
-                        errors.append(f"{where}.{field_name}: expected a non-empty string")
+    nodes = graph.get("nodes")
+    if not isinstance(nodes, list):
+        errors.append("report.graph.nodes: expected a list")
+        nodes = []
+    node_keys: set[tuple[str, str]] = set()
+    node_parent: dict[tuple[str, str], str | None] = {}
+    for index, node in enumerate(nodes):
+        where = f"report.graph.nodes[{index}]"
+        if not isinstance(node, Mapping):
+            errors.append(f"{where}: expected an object")
+            continue
+        _check_keys(errors, where, node, _NODE_KEYS)
+        for field_name in ("sequence_id", "track_id"):
+            if not isinstance(node.get(field_name), str) or not node.get(field_name):
+                errors.append(f"{where}.{field_name}: expected a non-empty string")
+        for field_name in ("start_frame", "end_frame"):
+            if not _is_int(node.get(field_name)) or node[field_name] < 0:
+                errors.append(f"{where}.{field_name}: expected a non-negative integer")
+        if (
+            _is_int(node.get("start_frame"))
+            and _is_int(node.get("end_frame"))
+            and node["start_frame"] > node["end_frame"]
+        ):
+            errors.append(
+                f"{where}: start_frame {node['start_frame']} is after "
+                f"end_frame {node['end_frame']}"
+            )
+        parent = node.get("parent_track_id")
+        if parent is not None and (not isinstance(parent, str) or not parent):
+            errors.append(f"{where}.parent_track_id: expected a non-empty string or null")
+            parent = None
+        sequence_id, track_id = node.get("sequence_id"), node.get("track_id")
+        if isinstance(sequence_id, str) and sequence_id and isinstance(track_id, str) and track_id:
+            node_key = (sequence_id, track_id)
+            if node_key in node_keys:
+                errors.append(
+                    f"{where}: duplicate graph node for sequence "
+                    f"{sequence_id!r} track {track_id!r}"
+                )
+            node_keys.add(node_key)
+            node_parent[node_key] = parent if isinstance(parent, str) else None
+
+    edges = graph.get("edges")
+    if not isinstance(edges, list):
+        errors.append("report.graph.edges: expected a list")
+        edges = []
+    edge_keys: set[tuple[str, str, str]] = set()
+    parents_by_child: dict[tuple[str, str], set[str]] = {}
+    for index, edge in enumerate(edges):
+        where = f"report.graph.edges[{index}]"
+        if not isinstance(edge, Mapping):
+            errors.append(f"{where}: expected an object")
+            continue
+        _check_keys(errors, where, edge, _EDGE_KEYS)
+        for field_name in sorted(_EDGE_KEYS):
+            if not isinstance(edge.get(field_name), str) or not edge.get(field_name):
+                errors.append(f"{where}.{field_name}: expected a non-empty string")
+        sequence_id = edge.get("sequence_id")
+        parent_id = edge.get("parent_track_id")
+        child_id = edge.get("child_track_id")
+        if not (
+            isinstance(sequence_id, str)
+            and sequence_id
+            and isinstance(parent_id, str)
+            and parent_id
+            and isinstance(child_id, str)
+            and child_id
+        ):
+            continue
+        edge_key = (sequence_id, parent_id, child_id)
+        if edge_key in edge_keys:
+            errors.append(f"{where}: duplicate graph edge {edge_key!r}")
+        edge_keys.add(edge_key)
+        # The parent may legitimately be absent from the table (external
+        # parent), but every edge is declared by its child, so the child
+        # must be a node in the same sequence.
+        if (sequence_id, child_id) not in node_keys:
+            errors.append(
+                f"{where}: edge child {child_id!r} is not a graph node in "
+                f"sequence {sequence_id!r}"
+            )
+        parents_by_child.setdefault((sequence_id, child_id), set()).add(parent_id)
+
+    # Node parent declarations must agree with the edge set: a node
+    # records its single declared parent, or null when it declares none
+    # or several disagreeing parents (all of which stay as edges).
+    for node_key in sorted(node_keys):
+        declared = parents_by_child.get(node_key, set())
+        recorded_parent = node_parent.get(node_key)
+        expected_parent = next(iter(declared)) if len(declared) == 1 else None
+        if recorded_parent != expected_parent:
+            errors.append(
+                f"report.graph node {node_key!r}: parent_track_id "
+                f"{recorded_parent!r} does not match its declared edge "
+                f"parents {sorted(declared)!r}"
+            )
+
+    # Summary counts that the graph determines must recount exactly, so
+    # editing summary or graph alone is caught even with a recomputed
+    # hash. (detections cannot be recounted; see module docstring.)
+    if _is_int(summary.get("tracklets")) and summary["tracklets"] != len(nodes):
+        errors.append(
+            f"report.summary.tracklets: summary says {summary['tracklets']} "
+            f"but the graph has {len(nodes)} node(s)"
+        )
+    if nodes:
+        expected_sequences = len({sequence for sequence, _ in node_keys})
+    else:
+        # No tracklets: the audit falls back to the issue sequences.
+        expected_sequences = len(
+            {
+                issue["sequence_id"]
+                for issue in issues
+                if isinstance(issue, Mapping)
+                and isinstance(issue.get("sequence_id"), str)
+                and issue["sequence_id"]
+            }
+        )
+    if _is_int(summary.get("sequences")) and summary["sequences"] != expected_sequences:
+        errors.append(
+            f"report.summary.sequences: summary says {summary['sequences']} "
+            f"but the graph/issues recount to {expected_sequences}"
+        )
+    if _is_int(summary.get("detections")) and _is_int(summary.get("tracklets")):
+        if summary["detections"] < summary["tracklets"]:
+            errors.append(
+                f"report.summary.detections: {summary['detections']} is fewer "
+                f"than the {summary['tracklets']} tracklet(s), each of which "
+                "has at least one detection"
+            )
+    if _is_int(summary.get("lineage_components")):
+        components = _recount_lineage_components(node_keys, edge_keys)
+        if summary["lineage_components"] != components:
+            errors.append(
+                f"report.summary.lineage_components: summary says "
+                f"{summary['lineage_components']} but the graph recounts "
+                f"to {components}"
+            )
 
     _check_non_finite(errors, "report.run_metadata", data.get("run_metadata"))
+
+    # The recorded stable hash is required and must match a recomputation
+    # over schema/version/hashes/summary/issues/graph. Missing or
+    # mismatched means the document was edited or truncated: invalid.
+    recorded_hash = metadata.get("report_hash")
+    if "report_hash" in metadata:
+        if not isinstance(recorded_hash, str) or not _HEX64.match(recorded_hash):
+            errors.append(
+                "report.run_metadata.report_hash: expected 64 lowercase hex "
+                f"characters, got {recorded_hash!r}"
+            )
+        else:
+            try:
+                recomputed = report_hash(data)
+            except (TypeError, ValueError, KeyError, IndexError, AttributeError) as exc:
+                errors.append(
+                    f"report.run_metadata.report_hash: could not recompute "
+                    f"the stable report hash ({exc})"
+                )
+            else:
+                if recorded_hash != recomputed:
+                    errors.append(
+                        "report.run_metadata.report_hash: recorded hash does "
+                        "not match the recomputed stable report hash "
+                        "(report may have been edited)"
+                    )
     return errors

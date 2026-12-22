@@ -24,13 +24,29 @@ over-read. Spec anchors: PROJECT_BOOK §3.2 (non-goals), §9.3–§9.4
 
 ## Identity: what coordinates cannot decide
 
-- **Unobservable swaps abstain.** If two similar cells exchange identities
-  in a way that leaves coordinates and motion smooth, and there is no
-  appearance feature or ground truth, coordinates and IDs alone cannot
-  distinguish a true crossing from an ID swap. Such cases are reported
-  `UNDETERMINED` — an abstention, not a pass and not a detection
-  (§9.4). Close encounters and ambiguous residual improvements also
-  abstain.
+- **Unobservable swaps abstain where they present a candidate.** If two
+  similar cells exchange identities in a way that leaves coordinates and
+  motion smooth, and there is no appearance feature or ground truth,
+  coordinates and IDs alone cannot distinguish a true crossing from an ID
+  swap. Where such a case presents as a close encounter (minimum
+  inter-track distance at most 0.35× the mean step), an ambiguous residual
+  improvement, a meet/approach within one mean step where history is
+  insufficient to predict, or a declared division/fusion context
+  (siblings sharing a parent, a parent-child pair coexisting at adjacent
+  frames, or the two declared parents of a multi-parent child) that
+  meets/approaches within one mean step or improves at all below the
+  warning gates, it is reported `UNDETERMINED` — an abstention, not a
+  pass and not a detection (§9.4/FR-09).
+- **Distant pairs with no candidate are silent, by scope.** A pair that
+  never meets or approaches (distance above one mean step) and shows no
+  swap improvement produces no swap issue, including distant
+  insufficient-history pairs (e.g. two parallel tracks 100 units apart
+  starting in the same frame). There is no identity candidate to abstain
+  on; abstaining on every distant pair would be combinatorial noise.
+  That silence asserts nothing about a hypothetical smooth exchange that
+  left no encounter, approach, or improvement signature at all — such an
+  exchange is unidentifiable from coordinates and is neither detected nor
+  individually abstained on.
 - **A swap candidate is not proof.** `MOTION.PAIRWISE_ID_SWAP_CANDIDATE`
   (`WARN`, SUSPECTED semantics) says only that the swapped assignment fits
   a constant-velocity model better than the recorded one, by both a
@@ -45,10 +61,13 @@ over-read. Spec anchors: PROJECT_BOOK §3.2 (non-goals), §9.3–§9.4
   swap verdicts. Two cells that differ only in appearance are
   indistinguishable to this tool.
 - **Pairwise only.** Swap checks compare two tracklets at adjacent frames
-  `t`/`t+1` with at least two historical observations each. Three-way (or
-  larger) identity rotations, swaps across a gap frame, and swaps where a
-  track starts or ends at the encounter are not modelled; at best they
-  surface as motion outliers or `UNDETERMINED`.
+  `t`/`t+1`; the residual comparison needs at least two historical
+  observations each, and a meet/approach without that history abstains as
+  `UNDETERMINED` instead. Three-way (or larger) identity rotations and
+  swaps across a gap frame are not modelled; at best they surface as
+  motion outliers or `UNDETERMINED`. Division/fusion context is recognised
+  only from declared `parent_track_id` values — undeclared divisions get
+  no context abstention.
 
 ## Motion rules: calibration range
 
@@ -138,9 +157,10 @@ over-read. Spec anchors: PROJECT_BOOK §3.2 (non-goals), §9.3–§9.4
   inter-track distance to be below the sum of the two constant-velocity
   prediction-residual magnitudes (a residual bound, not a distance
   bound — a parallel-lane label exchange far from the other track has
-  large residuals and is retained), and a close encounter requires the
-  pair to be within the encounter bound at `t` or `t + 1`; an x-sorted
-  sweep per frame enumerates exactly those candidate pairs. The
+  large residuals and is retained), and a close encounter or approach
+  requires the pair to be within the wider approach bound (one mean step
+  by default) at `t` or `t + 1`; an x-sorted sweep per frame enumerates
+  exactly those candidate pairs. The
   noise-floor quartile is not pruned: `C_same` decomposes into
   per-tracklet residual components, so the quartile is over exactly the
   same multiset of evaluated pair costs as the unpruned check, and

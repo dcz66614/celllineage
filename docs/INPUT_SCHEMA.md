@@ -11,16 +11,16 @@ read locally and never modified. This document is the frozen input contract
 |---|---|---|---|
 | `sequence_id` | no* | string | Sequence/movie identifier. *Required in effect for multi-sequence files; single-sequence exports without the column are assigned `default`. |
 | `frame` | yes | non-negative integer | Frame index of the detection. |
-| `track_id` | yes | string (numeric IDs normalized, `10.0` → `10`) | Tracklet identity within the sequence. |
+| `track_id` | yes | string, preserved verbatim | Tracklet identity within the sequence. String IDs never pass through a float: `001`, `1`, `1.0`, `+1`, `1e3` and `9007199254740993` are distinct IDs. Only numeric-typed cells (from a DataFrame-like input) are canonicalized, so `10` and `10.0` both become `10`. A parent declared as `10.0` therefore does not match a track exported as `10`. |
 | `x`, `y` | yes | finite number | Coordinates in the declared unit (default `px`). |
 | `z` | no | finite number | Third coordinate; presence makes positions 3D. |
-| `timestamp` | no | finite number | Acquisition time, if the export carries one. |
+| `timestamp` | no | finite number | Acquisition time, if the export carries one. Within a tracklet it must strictly increase with `frame` (`TIME.TIMESTAMP_REVERSAL`: decrease = ERROR, repeat across frames = WARN; missing timestamps are skipped). |
 | `parent_track_id` | no | string | Declared parent tracklet. Absent stays absent — a parent is never guessed from proximity. |
 | `event` | no | string | Declared event, e.g. `division_complete` / `division_partial` on a parent's last row. |
 | `confidence` | no | finite number | Tracker confidence/quality, carried as evidence only. |
 | `area` | no | finite number | Detection area, carried as evidence only. |
 | `mean_intensity` | no | finite number | Mean intensity, carried as evidence only. |
-| `source_node_id` | no | string | The export's own detection ID, preserved verbatim. |
+| `source_node_id` | no | string | The export's own detection ID, preserved verbatim for string cells (no stripping, no numeric reinterpretation); only the missing-value markers below count as absent. |
 
 The canonical node key is `(sequence_id, frame, track_id)`. Every normalized
 detection also retains `source_row`, the 1-based line number in the input
@@ -55,7 +55,10 @@ normalized = load_csv(
 ```
 
 An explicit mapping is strict: every named column must exist, otherwise a
-readable error lists the missing mappings and the available columns.
+readable error lists the missing mappings and the available columns. One
+source column also may not feed several canonical fields — mapping both
+`x` and `y` to column `x` is an error, not a silent duplication of the
+values into diagonal coordinates.
 
 ### TrackMate preset
 
@@ -83,7 +86,9 @@ validation issues in the normalized result, each citing its source row:
 | `VALIDATION.DUPLICATE_NODE_KEY` | same `(sequence_id, frame, track_id)` twice | yes, all rows kept for structural rules |
 
 Empty cells and the strings `nan`, `none`, `null`, `na`, `n/a`
-(case-insensitive) count as missing for optional fields.
+(case-insensitive) count as missing for optional fields. Each validation
+issue carries the section 9.5 witness: `evidence.source_rows`,
+`evidence.observed`, `evidence.threshold` and non-empty `limitations`.
 
 ## Normalization guarantees
 

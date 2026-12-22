@@ -36,6 +36,7 @@ from celllineage.core.rules_structural import (
     RULE_MULTIPLE_PARENTS,
     RULE_PARENT_NOT_FOUND,
     RULE_PARENT_TIME_ORDER,
+    RULE_TIMESTAMP_REVERSAL,
     run_structural_rules,
 )
 from celllineage.core.types import AuditConfig, ColumnMap, Issue, Severity
@@ -46,6 +47,7 @@ COLUMN_MAP = ColumnMap(
     track_id="track_id",
     x="x",
     y="y",
+    timestamp="timestamp",
     parent_track_id="parent_track_id",
     event="event",
 )
@@ -376,6 +378,93 @@ def test_duplicate_frames_do_not_create_a_gap() -> None:
     assert by_rule(issues, RULE_GAP_EXCEEDED) == []
 
 
+# ------------------------------------------------------- timestamp reversal
+
+
+def stamped_track(
+    track_id: str, timestamps: Sequence[float | None]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "sequence_id": "S1",
+            "frame": frame,
+            "track_id": track_id,
+            "x": float(frame),
+            "y": 0.0,
+            "timestamp": stamp,
+            "parent_track_id": None,
+            "event": None,
+        }
+        for frame, stamp in enumerate(timestamps)
+    ]
+
+
+def test_full_timestamp_reversal_is_error_per_pair() -> None:
+    # Reviewer probe shape: frames 0-9, timestamps 9 -> 0.
+    found = by_rule(
+        audit(stamped_track("1", [float(9 - f) for f in range(10)])),
+        RULE_TIMESTAMP_REVERSAL,
+    )
+    assert len(found) == 9
+    assert all(i.severity is Severity.ERROR for i in found)
+    assert [i.frame_range for i in found] == [(f, f + 1) for f in range(9)]
+    first = found[0]
+    assert first.track_ids == ("1",)
+    assert first.evidence["source_rows"] == [2, 3]
+    assert first.evidence["observed"]["previous_timestamp"] == 9.0
+    assert first.evidence["observed"]["timestamp"] == 8.0
+    assert first.evidence["timestamp_delta"] == -1.0
+    assert first.evidence["threshold"]
+    assert first.limitations
+
+
+def test_mid_track_timestamp_dip_is_one_error() -> None:
+    found = by_rule(
+        audit(stamped_track("1", [0.0, 1.0, 2.0, 3.0, 2.0, 5.0, 6.0])),
+        RULE_TIMESTAMP_REVERSAL,
+    )
+    assert len(found) == 1
+    assert found[0].severity is Severity.ERROR
+    assert found[0].frame_range == (3, 4)
+
+
+def test_increasing_and_missing_timestamps_are_not_reported() -> None:
+    assert audit(stamped_track("1", [0.0, 0.5, 1.0, 2.0])) == []
+    # No timestamp column values at all: nothing to check, no issue.
+    assert audit(track("1", [0, 1, 2, 3])) == []
+    assert audit(stamped_track("1", [None, None, None])) == []
+
+
+def test_missing_timestamp_rows_are_skipped_not_imputed() -> None:
+    # The stamped observations still decrease across the unstamped row.
+    found = by_rule(
+        audit(stamped_track("1", [2.0, None, 1.0])),
+        RULE_TIMESTAMP_REVERSAL,
+    )
+    assert len(found) == 1
+    assert found[0].frame_range == (0, 2)
+    assert found[0].evidence["source_rows"] == [2, 4]
+
+
+def test_repeated_timestamp_across_frames_is_warn() -> None:
+    found = by_rule(
+        audit(stamped_track("1", [0.0, 1.0, 1.0, 2.0])),
+        RULE_TIMESTAMP_REVERSAL,
+    )
+    assert len(found) == 1
+    assert found[0].severity is Severity.WARN
+    assert found[0].frame_range == (1, 2)
+    assert found[0].evidence["timestamp_delta"] == 0.0
+
+
+def test_same_frame_duplicate_timestamp_is_not_a_reversal() -> None:
+    rows = stamped_track("1", [0.0, 1.0, 2.0])
+    rows.append(dict(rows[1]))  # duplicate frame 1, same timestamp
+    issues = audit(rows)
+    assert by_rule(issues, RULE_TIMESTAMP_REVERSAL) == []
+    assert by_rule(issues, RULE_DUPLICATE_TRACK_FRAME)
+
+
 # ------------------------------------------------------- witness / determinism
 
 
@@ -384,6 +473,7 @@ def messy_rows() -> list[dict[str, Any]]:
         *track("1", [0, 1, 1, 2], event_last="division_complete"),
         *track("2", [3, 9], parent="1"),
         *track("3", [3, 4], parent="999"),
+        *stamped_track("4", [3.0, 2.0, 1.0]),
     ]
 
 

@@ -22,10 +22,12 @@ Exit-code semantics (also shown by ``--help``):
 
 Provenance: the report's top-level ``input_sha256`` is the hash of the
 *normalized* input (see :mod:`celllineage.core.audit`). The SHA-256 of
-the raw input file bytes, its name and size, and the resolved column
-map are recorded in ``run_metadata`` instead, which keeps the frozen
-report schema unchanged and stays outside the stable report hash
-(run metadata is excluded from that hash by design).
+the raw input file bytes is a different value, always spelled
+``input_file_sha256`` -- in ``run_metadata`` (with the file name, size
+and resolved column map; run metadata is excluded from the stable
+report hash by design) and in the ``audit`` stdout summary line, which
+prints ``input_file_sha256=<raw file SHA>`` and never reuses the
+top-level field's name for it (T013 review P2-7).
 
 Everything runs locally and offline; the input file is only read.
 """
@@ -48,7 +50,7 @@ from pydantic import ValidationError
 from celllineage import __version__
 from celllineage.core.audit import run_audit
 from celllineage.core.normalize import normalize_table
-from celllineage.core.report import export_report, report_hash, validate_report_dict
+from celllineage.core.report import export_report, validate_report_dict
 from celllineage.core.types import AuditConfig, ColumnMap
 from celllineage.io.csv import PRESETS, CsvInputError, CsvTable, read_csv_table
 from celllineage.synthetic.generator import (
@@ -152,7 +154,10 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Audit a trajectory CSV. Exit 0 when no ERROR issue is found, "
             "1 when at least one ERROR issue is found (WARN/UNDETERMINED "
-            "alone still exit 0), 2 on input/usage errors."
+            "alone still exit 0), 2 on input/usage errors. The stdout "
+            "summary prints input_file_sha256 (SHA-256 of the raw input "
+            "file bytes, also in run_metadata); the report's top-level "
+            "input_sha256 is the different normalized-input hash."
         ),
     )
     audit.add_argument("input", help="trajectory CSV file (UTF-8, comma or tab, <= 50 MiB)")
@@ -248,8 +253,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="validate a celllineage.report/1 JSON file",
         description=(
             "Validate a report JSON file against celllineage.report/1. "
-            "Exit 0 when valid, 1 when invalid (every problem is printed), "
-            "2 when the file is missing or is not valid JSON."
+            "Fail-closed: run_metadata.report_hash must be present and "
+            "match the recomputed stable hash, and summary/graph counts "
+            "must recount consistently. Exit 0 when valid, 1 when "
+            "invalid (every problem is printed), 2 when the file is "
+            "missing or is not valid JSON."
         ),
     )
     validate.add_argument("report", help="path to report.json")
@@ -394,7 +402,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         f"audit: sequences={summary.sequences} detections={summary.detections} "
         f"tracklets={summary.tracklets} errors={summary.error_count} "
         f"warnings={summary.warning_count} undetermined={summary.undetermined_count} "
-        f"input_sha256={table.sha256} report_hash={manifest.report_hash} "
+        f"input_file_sha256={table.sha256} report_hash={manifest.report_hash} "
         f"output={manifest.output_dir} files={files}"
     )
     return 1 if summary.error_count > 0 else 0
@@ -458,15 +466,10 @@ def _cmd_validate_report(args: argparse.Namespace) -> int:
     except json.JSONDecodeError as exc:
         raise _UsageError(f"report file is not valid JSON: {args.report}: {exc}") from exc
 
+    # Fail-closed (P2-5): validate_report_dict requires
+    # run_metadata.report_hash to be present and to match the recomputed
+    # stable hash, and recounts summary/graph consistency.
     problems = validate_report_dict(data)
-    if isinstance(data, dict):
-        metadata = data.get("run_metadata")
-        recorded = metadata.get("report_hash") if isinstance(metadata, dict) else None
-        if recorded is not None and recorded != report_hash(data):
-            problems.append(
-                "report.run_metadata.report_hash: recorded hash does not match "
-                "the recomputed stable report hash (report may have been edited)"
-            )
     if problems:
         print(f"invalid: {args.report}: {len(problems)} problem(s)")
         for problem in problems:

@@ -13,7 +13,7 @@ limitations are in `LIMITATIONS.md`.
 |---|---|
 | `ERROR` | A hard structural invariant is violated. Deterministic: the same input always produces it. |
 | `WARN` | A soft finding that needs human review (motion outlier, suspected ID-swap candidate, excessive time gap). Never a proof of a biological event or an identity exchange. |
-| `UNDETERMINED` | Abstention: the available coordinate evidence cannot decide (pairwise identity at a close encounter). Not a pass and not a finding. |
+| `UNDETERMINED` | Abstention: the available coordinate evidence cannot decide (pairwise identity at a close encounter, an insufficient-history approach, or a division/fusion-context encounter). Not a pass and not a finding. |
 | `UNASSESSED` | Abstention: the rule could not be evaluated (too few motion samples, or a zero robust scale with no fallback). Not a pass. |
 | `INFO` | Downgraded finding the user explicitly configured as acceptable (external parents). |
 
@@ -34,7 +34,9 @@ thresholds that have no `AuditConfig` field yet live in `MotionConfig`
 Row-level data problems do not abort the audit. The offending row becomes
 an `ERROR` issue citing its source row and is excluded from detections,
 except duplicate node keys, which are reported and kept so the structural
-rules can still see them.
+rules can still see them. Like every other issue, a `VALIDATION.*` issue
+carries `evidence.observed` (the raw cell value, or the duplicate count),
+`evidence.threshold` (what was required) and non-empty `limitations`.
 
 | Rule id | Fires when |
 |---|---|
@@ -64,9 +66,13 @@ only from an explicitly declared `parent_track_id`.
 | `STRUCT.LINEAGE_CYCLE` | ERROR | The parent-child graph contains a directed cycle (including a self-parent). |
 | `STRUCT.DIVISION_COUNT` | ERROR | Only an explicit `division_complete` declaration requires exactly two children. `division_partial` allows one or two; an undeclared division is never reported, so a single child is not a hard error unless completeness was declared. Children are counted from declared parent references. |
 | `TIME.GAP_EXCEEDED` | WARN, ERROR when `strict_continuity` is set | Adjacent observations of one tracklet differ by more than `max_gap_frames + 1` frames (default `max_gap_frames = 2`, i.e. more than 2 missing frames). Entering/leaving the field of view, occlusion and dropped frames can be genuine, so a gap is not a hard error by default. |
+| `TIME.TIMESTAMP_REVERSAL` | ERROR on a decrease, WARN on a repeat | FR-05 time order: within one tracklet the `timestamp` must strictly increase with `frame`. Successive timestamped observations are compared in frame order; a decrease (`timestamp_delta < 0`) is an ERROR, an equal timestamp on two distinct frames (repeated time) is a WARN, since a coarse timestamp resolution can stamp two frames alike. Rows without a timestamp are skipped and never imputed, so a tracklet with no timestamps is not reported. Duplicate detections in one frame are represented by their earliest source row only — the duplicate rules already report that violation. Evidence carries both frames, both timestamps, the delta and both source rows. A clock reset, a descending sort, or merged exports with different time origins look the same to this rule. |
 
 Relevant configuration: `max_gap_frames`, `strict_continuity`,
-`allow_external_parents`.
+`allow_external_parents`. The synthetic benchmark's `time_gap` class is
+the section 12.1 time-discontinuity class: it contains gap fixtures
+(`internal_gap`, `gap_after_division`) and `timestamp_reversal` fixtures,
+scored together as one of the four injected classes.
 
 ## Motion rules (`MOTION.*`)
 
@@ -176,7 +182,8 @@ appearance or ground-truth information, and that division, fusion,
 occlusion and genuine sharp turns are not modelled.
 
 `UNDETERMINED` abstention, grouped per contiguous run of transitions for
-a pair, is emitted when identity cannot be resolved from coordinates:
+a pair, is emitted when identity cannot be resolved from coordinates
+(section 9.4 / FR-09):
 
 - close encounter: the minimum inter-track distance at `t` or `t + 1` is
   at most `MotionConfig.encounter_distance_ratio` (default 0.35) times
@@ -184,24 +191,39 @@ a pair, is emitted when identity cannot be resolved from coordinates:
   least about 0.55; unobservable swaps at most about 0.13), or
 - ambiguous improvement: the swapped assignment improves
   (`C_swap / C_same <= 0.5`) but by less than the margin gate, or
-- insufficient history: a close pair lacks the earlier observation needed
-  to predict. Distant pairs with insufficient history produce no issue:
-  there is no candidate to abstain on.
+- insufficient-history approach: the pair lacks the earlier observation
+  needed to predict *and* meets/approaches, i.e. the minimum inter-track
+  distance is at most `MotionConfig.approach_distance_ratio` (default
+  1.0, one mean step) times the mean step length, or
+- division/fusion context: the pair is declared siblings (shared
+  `parent_track_id`), a parent-child pair coexisting at adjacent frames,
+  or the two declared parents of one multi-parent (unsupported-fusion)
+  child, *and* either they meet/approach within the approach gate, or the
+  swapped assignment improves at all (positive margin, ratio below 1)
+  without clearing the WARN gates. Division and fusion are not modelled
+  by the constant-velocity comparison, so weaker evidence abstains here;
+  the evidence records `lineage_context` and reason
+  `division_or_fusion_context`. Context comes only from declared parents;
+  nothing is inferred from proximity.
 
-An abstention adjacent to a WARN for the same pair is suppressed, since
-the encounter is already flagged. A clean close crossing, where
-`C_swap >> C_same` and the encounter ratio is above the gate, produces no
-issue at all.
+Distant pairs that never meet/approach and show no swap improvement
+produce no issue, including distant insufficient-history pairs: there is
+no identity candidate to abstain on, and that silence asserts nothing
+about a signature-free smooth exchange. An abstention adjacent to a WARN
+for the same pair is suppressed, since the encounter is already flagged.
+A clean close crossing with no lineage context, where `C_swap >> C_same`
+and the encounter ratio is above the gate, produces no issue at all.
 
 Implementation note (performance only, no semantic change): pair
 transitions are pruned before evaluation only when they provably cannot
 classify. With prediction residuals `r_A`, `r_B` and next-frame
 separation `d`, `C_swap - C_same = 2||d||² + 2 d·(r_A - r_B)`, so a
-positive margin — required for WARN and for ambiguous-improvement
-abstention — needs `||d|| < ||r_A|| + ||r_B||`; this residual bound
-retains far-apart parallel-lane exchanges, whose residuals are about the
-lane separation. Close encounters are bounded by the encounter gate at
-`t` or `t + 1`. An x-sorted sweep per frame enumerates the pairs
+positive margin — required for WARN and for ambiguous-improvement and
+division/fusion-context-improvement abstention — needs
+`||d|| < ||r_A|| + ||r_B||`; this residual bound retains far-apart
+parallel-lane exchanges, whose residuals are about the lane separation.
+Close encounters and approaches are bounded by the wider approach gate
+(`max(encounter, approach)` ratios) at `t` or `t + 1`. An x-sorted sweep per frame enumerates the pairs
 satisfying either bound and evaluates them with the formulas above. The
 noise floor is computed over all evaluated pair transitions exactly as
 defined (`C_same` is the sum of the two per-tracklet residual costs, so
@@ -212,8 +234,11 @@ the pruned and unpruned issue sets to identical evidence.
 Honest boundary (section 9.4): if two cells look identical, the
 post-swap coordinates and motion stay smooth, and there is no appearance
 feature or ground truth, coordinates and IDs alone cannot distinguish a
-true crossing from an ID exchange. Such cases must abstain as
-`UNDETERMINED`; they are never counted as detections.
+true crossing from an ID exchange. Where such a case presents as one of
+the abstention candidates above it must abstain as `UNDETERMINED` and is
+never counted as a detection; a pair with no encounter, approach, or
+improvement signature produces no swap issue, which is scoped silence,
+not a ruling-out.
 
 ## Synthetic benchmark numbers for the motion rules
 

@@ -35,6 +35,13 @@ Design notes
   4-9 frames (difference >= 5), i.e. beyond ``max_gap_frames + 1``
   (section 9.2).  The value is recorded in the manifest so rule
   configuration and fixture generation cannot silently drift apart.
+* The ``time_gap`` category is the section 12.1 time-discontinuity class
+  (time break / reversal, FR-05): besides the two gap subtypes it carries
+  ``timestamp_reversal`` fixtures whose target tracklet timestamp rises
+  to a peak frame and then strictly decreases to the end of the track
+  (a full-track reversal is the peak-at-first-frame case), with no frame
+  gap.  Every adjacent pair after the peak violates strict timestamp
+  increase, so the expected issue set is exactly those pairs.
 """
 
 from __future__ import annotations
@@ -72,7 +79,7 @@ __all__ = [
     "write_manifest",
 ]
 
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "1.1.0"
 DEFAULT_SEED = 20261129
 DEFAULT_FIXTURE_COUNT = 500
 MAX_GAP_FRAMES = 2
@@ -119,8 +126,9 @@ SUBTYPE_WEIGHTS: dict[str, dict[str, int]] = {
         "multiple_parents": 18,
     },
     "time_gap": {
-        "internal_gap": 35,
-        "gap_after_division": 35,
+        "internal_gap": 23,
+        "gap_after_division": 23,
+        "timestamp_reversal": 24,
     },
     "observable_swap": {
         "crossing_turn": 40,
@@ -142,6 +150,7 @@ RULE_MULTIPLE_PARENTS = "STRUCT.MULTIPLE_PARENTS"
 RULE_LINEAGE_CYCLE = "STRUCT.LINEAGE_CYCLE"
 RULE_DIVISION_COUNT = "STRUCT.DIVISION_COUNT"
 RULE_GAP_EXCEEDED = "TIME.GAP_EXCEEDED"
+RULE_TIMESTAMP_REVERSAL = "TIME.TIMESTAMP_REVERSAL"
 RULE_SWAP_CANDIDATE = "MOTION.PAIRWISE_ID_SWAP_CANDIDATE"
 
 _MISSING_PARENT_ID = "999"
@@ -254,6 +263,9 @@ class _Track:
     area_end: float | None = None
     z_base: float = 0.0
     z_vel: float = 0.0
+    # Optional per-frame timestamps; None renders the default frame * 0.5.
+    # Only the timestamp-reversal injection overrides them.
+    timestamps: list[float] | None = None
 
 
 class _Builder:
@@ -277,9 +289,12 @@ class _Builder:
         area_end: float | None = None,
         z_base: float | None = None,
         z_vel: float = 0.0,
+        timestamps: Sequence[float] | None = None,
     ) -> str:
         if len(frames) != len(positions) or not frames:
             raise ValueError("frames/positions length mismatch")
+        if timestamps is not None and len(timestamps) != len(frames):
+            raise ValueError("frames/timestamps length mismatch")
         track_id = str(self._next_id)
         self._next_id += 1
         self.tracks.append(
@@ -293,6 +308,7 @@ class _Builder:
                 area_end=area_end,
                 z_base=z_base if z_base is not None else self._rng.uniform(0.0, 12.0),
                 z_vel=z_vel,
+                timestamps=list(timestamps) if timestamps is not None else None,
             )
         )
         return track_id
@@ -321,7 +337,11 @@ class _Builder:
                     "z": _round4(track.z_base + track.z_vel * (frame - track.frames[0]))
                     if self._use_z
                     else None,
-                    "timestamp": _round4(frame * 0.5),
+                    "timestamp": _round4(
+                        track.timestamps[i]
+                        if track.timestamps is not None
+                        else frame * 0.5
+                    ),
                     "parent_track_id": parent,
                     "event": track.event_last if i == n - 1 else None,
                     "confidence": _round4(min(0.99, max(0.80, rng.gauss(0.93, 0.03)))),
@@ -844,7 +864,60 @@ def _make_parent_division(subtype: str, rng: random.Random) -> tuple[_Builder, T
     return builder, label
 
 
+def _make_timestamp_reversal(
+    rng: random.Random,
+) -> tuple[_Builder, TruthLabel]:
+    """FR-05 injection: timestamp peaks, then strictly decreases.
+
+    Frames are contiguous (no gap) and positions keep moving with frame;
+    only the timestamp column runs backwards after the peak.  A peak at
+    the first frame is a full-track reversal.  Because the decrease runs
+    to the end of the track, no later segment has a distorted positive
+    timestamp step.
+    """
+    builder = _Builder(rng, use_z=rng.random() < 0.3)
+    n = rng.randint(14, 22)
+    frames = _frames(0, n)
+    peak = 0 if rng.random() < 0.4 else rng.randint(4, n - 6)
+    step = 0.5
+    base = n * step  # keep every rendered timestamp non-negative
+    timestamps = [
+        base + (i if i <= peak else 2 * peak - i) * step for i in range(n)
+    ]
+    start = (rng.uniform(15.0, 40.0), rng.uniform(85.0, 125.0))
+    velocity = (rng.uniform(1.4, 2.8), rng.uniform(-0.5, 0.5))
+    target_id = builder.add(
+        frames,
+        _linear_positions(rng, start, velocity, frames),
+        timestamps=timestamps,
+    )
+    if rng.random() < 0.5:
+        n2 = rng.randint(14, 20)
+        frames2 = _frames(0, n2)
+        start2 = (rng.uniform(15.0, 40.0), rng.uniform(140.0, 165.0))
+        vel2 = (rng.uniform(1.0, 2.2), rng.uniform(-0.4, 0.4))
+        builder.add(frames2, _linear_positions(rng, start2, vel2, range(n2)))
+    violating = [[frames[i], frames[i + 1]] for i in range(peak, n - 1)]
+    label = TruthLabel(
+        category="time_gap",
+        subtype="timestamp_reversal",
+        rule_ids=(RULE_TIMESTAMP_REVERSAL,),
+        track_ids=(target_id,),
+        frame_range=(frames[peak], frames[-1]),
+        expected_severity="ERROR",
+        details={
+            "peak_frame": frames[peak],
+            "violating_frame_pairs": violating,
+            "timestamps": [_round4(t) for t in timestamps],
+        },
+    )
+    _background_tracks(builder, rng, _background_count(rng, len(builder.tracks)))
+    return builder, label
+
+
 def _make_time_gap(subtype: str, rng: random.Random) -> tuple[_Builder, TruthLabel]:
+    if subtype == "timestamp_reversal":
+        return _make_timestamp_reversal(rng)
     builder = _Builder(rng, use_z=rng.random() < 0.3)
     missing_count = rng.randint(4, 9)  # frame difference 5-10 > max_gap+1
     if subtype == "gap_after_division":

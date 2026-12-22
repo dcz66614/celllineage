@@ -123,11 +123,115 @@ def test_illegal_frames(bad_frame: str) -> None:
     assert [i.rule_id for i in normalized.issues] == ["VALIDATION.ILLEGAL_FRAME"]
 
 
-def test_integral_float_frame_and_id_are_normalized() -> None:
+def test_integral_float_frame_is_normalized_but_string_id_is_verbatim() -> None:
+    # P2-2: a string ID never passes through float; "10.0" stays "10.0"
+    # and does not collapse with "10".
     normalized = normalize_table([_row(frame="3.0", track_id="10.0")], IDENTITY)
     (detection,) = normalized.detections
     assert detection.frame == 3
-    assert detection.track_id == "10"
+    assert detection.track_id == "10.0"
+
+
+@pytest.mark.parametrize(
+    "raw", ["001", "1", "1.0", "+1", "1e3", "9007199254740993", "9007199254740992"]
+)
+def test_string_ids_are_preserved_verbatim(raw: str) -> None:
+    normalized = normalize_table([_row(track_id=raw)], IDENTITY)
+    (detection,) = normalized.detections
+    assert detection.track_id == raw
+
+
+def test_numeric_id_cells_are_canonicalized_exactly() -> None:
+    rows = [
+        _row(track_id=10),
+        _row(frame="1", track_id=10.0),
+        _row(frame="2", track_id=9007199254740993),
+    ]
+    normalized = normalize_table(rows, IDENTITY)
+    assert [d.track_id for d in normalized.detections] == [
+        "10",
+        "10",
+        "9007199254740993",
+    ]
+
+
+def test_source_node_id_is_verbatim() -> None:
+    cmap = ColumnMap(
+        frame="frame", track_id="track_id", x="x", y="y",
+        source_node_id="source_node_id",
+    )
+    rows = [
+        {"frame": "0", "track_id": "1", "x": "0", "y": "0",
+         "source_node_id": "001"},
+        {"frame": "1", "track_id": "1", "x": "0", "y": "0",
+         "source_node_id": "1e3"},
+        {"frame": "2", "track_id": "1", "x": "0", "y": "0",
+         "source_node_id": " 42 "},
+    ]
+    normalized = normalize_table(rows, cmap)
+    assert [d.source_node_id for d in normalized.detections] == [
+        "001",
+        "1e3",
+        " 42 ",
+    ]
+
+
+def test_validation_issues_carry_witness_fields() -> None:
+    # P2-4: every VALIDATION issue has observed/threshold/limitations.
+    cmap = ColumnMap(
+        sequence_id="sequence_id", frame="frame", track_id="track_id",
+        x="x", y="y", area="area",
+    )
+    rows = [
+        _row(track_id=""),
+        _row(frame="-1"),
+        _row(frame="1", x="nan"),
+        {**_row(frame="2"), "area": "huge"},
+        _row(frame="3"),
+        _row(frame="3", x="9.0"),
+    ]
+    normalized = normalize_table(rows, cmap)
+    assert {i.rule_id for i in normalized.issues} == {
+        "VALIDATION.MISSING_TRACK_ID",
+        "VALIDATION.ILLEGAL_FRAME",
+        "VALIDATION.NON_FINITE_COORDINATE",
+        "VALIDATION.INVALID_OPTIONAL_VALUE",
+        "VALIDATION.DUPLICATE_NODE_KEY",
+    }
+    for issue in normalized.issues:
+        assert issue.evidence["source_rows"]
+        assert "observed" in issue.evidence
+        assert issue.evidence["threshold"]
+        assert issue.limitations
+    illegal = next(
+        i for i in normalized.issues if i.rule_id == "VALIDATION.ILLEGAL_FRAME"
+    )
+    assert illegal.evidence["observed"] == "-1"
+    duplicate = next(
+        i for i in normalized.issues
+        if i.rule_id == "VALIDATION.DUPLICATE_NODE_KEY"
+    )
+    assert duplicate.evidence["observed"] == 2
+    assert duplicate.evidence["threshold"] == 1
+
+
+def test_one_source_column_mapped_to_two_fields_is_an_error(
+    tmp_path: Path,
+) -> None:
+    # P2-3: x and y both reading column "x" must not silently duplicate.
+    with pytest.raises(ValueError, match="several canonical fields"):
+        normalize_table(
+            [_row()], {"frame": "frame", "track_id": "track_id",
+                       "x": "x", "y": "x"}
+        )
+    path = tmp_path / "tracks.csv"
+    path.write_text("frame,track_id,x\n0,10,1.0\n", encoding="utf-8")
+    with pytest.raises(CsvInputError, match="several canonical fields"):
+        load_csv(
+            path,
+            column_map={"frame": "frame", "track_id": "track_id",
+                        "x": "x", "y": "x"},
+        )
 
 
 def test_duplicate_node_key_reported_and_rows_kept() -> None:

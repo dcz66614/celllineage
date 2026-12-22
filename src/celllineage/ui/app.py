@@ -9,7 +9,8 @@ and configuration page: file name/bytes/rows/SHA-256, guessed mapping the
 user must confirm, coordinate unit, max_gap_frames, division semantics,
 motion thresholds, pairwise swap toggle), section 6.3 (the synthetic demo
 shows a hard ERROR, a soft WARN and an UNDETERMINED case; selecting an
-issue locates it in the lineage graph and track inspector; export
+issue locates it in the lineage graph and track inspector, and clicking
+a lineage node/edge locates its issue the other way, FR-04/A9; export
 JSON/CSV/HTML) and section 11 (local only: usage stats off and the
 127.0.0.1 bind live in .streamlit/config.toml; this module loads no
 remote fonts, scripts or styles and opens no network connection -- data
@@ -56,7 +57,7 @@ from celllineage.io.csv import (  # noqa: E402
     read_csv_table,
 )
 from celllineage.synthetic.generator import generate_fixtures  # noqa: E402
-from celllineage.ui.lineage_view import render_lineage_view  # noqa: E402
+from celllineage.ui.lineage_view import LineageSelection, render_lineage_view  # noqa: E402
 from celllineage.ui.overview import render_overview  # noqa: E402
 from celllineage.ui.track_inspector import render_track_inspector  # noqa: E402
 
@@ -182,6 +183,9 @@ def _store_table(table: dict[str, Any]) -> None:
     st.session_state.pop("cl_normalized", None)
     st.session_state.pop("cl_exports", None)
     st.session_state.pop("selected_issue_id", None)
+    st.session_state.pop("_pending_lineage_click", None)
+    st.session_state.pop("_handled_lineage_click", None)
+    st.session_state.pop("cl_clicked", None)
     # Reset mapping widgets to the guessed mapping for the new table; the
     # user still confirms (and can change) every field before running.
     guessed = guess_column_map(list(table["columns"]))
@@ -371,9 +375,43 @@ def _issue_label(issue: Issue) -> str:
     )
 
 
+def _apply_pending_lineage_click(report: AuditReport) -> None:
+    """Apply a lineage-graph click queued by the previous run (FR-04/A9).
+
+    Runs before any results widget is instantiated, so it may set the
+    issue selector, severity filter, graph sequence and inspector
+    sequence/track state. Clicking a node/edge locates its worst issue;
+    when no issue touches it, the inspector still moves to the clicked
+    track and the banner in ``_render_results`` says so.
+    """
+    pending = st.session_state.pop("_pending_lineage_click", None)
+    if not isinstance(pending, LineageSelection):
+        return
+    st.session_state["cl_clicked"] = pending
+    st.session_state["lineage_sequence"] = pending.sequence_id
+    st.session_state["inspector_sequence"] = pending.sequence_id
+    st.session_state["inspector_track"] = pending.focus_track_id
+    if pending.issue_id is None:
+        return
+    issue = next((i for i in report.issues if i.issue_id == pending.issue_id), None)
+    if issue is None:
+        return
+    st.session_state["selected_issue_id"] = issue.issue_id
+    # The located issue must pass the severity filter, or the selector
+    # would silently fall back to a different issue.
+    severity_filter = st.session_state.get("severity_filter")
+    if isinstance(severity_filter, list) and issue.severity.value not in severity_filter:
+        st.session_state["severity_filter"] = [*severity_filter, issue.severity.value]
+    # The graph/inspector are already positioned by the click; stop
+    # their selectbox-linkage markers from overriding the clicked track.
+    st.session_state["_lineage_located_issue"] = issue.issue_id
+    st.session_state["_inspector_located_issue"] = issue.issue_id
+
+
 def _render_results() -> None:
     report: AuditReport = st.session_state["cl_report"]
     normalized = st.session_state["cl_normalized"]
+    _apply_pending_lineage_click(report)
     filtered = render_overview(report)
 
     selected_issue: Issue | None = None
@@ -394,7 +432,40 @@ def _render_results() -> None:
     else:
         st.info("No issue passes the severity filter.")
 
-    render_lineage_view(normalized, report, selected_issue)
+    clicked = render_lineage_view(normalized, report, selected_issue)
+    if clicked is not None and (
+        st.session_state.get("_handled_lineage_click") != clicked.signature
+    ):
+        # New click: queue it and rerun so _apply_pending_lineage_click
+        # can move the selector/inspector before those widgets exist.
+        # The signature guard keeps the persisting selection from
+        # re-triggering on every later rerun.
+        st.session_state["_handled_lineage_click"] = clicked.signature
+        st.session_state["_pending_lineage_click"] = clicked
+        st.rerun()
+    last_clicked = st.session_state.get("cl_clicked")
+    if isinstance(last_clicked, LineageSelection):
+        if last_clicked.issue_id is not None:
+            located = next(
+                (i for i in report.issues if i.issue_id == last_clicked.issue_id),
+                None,
+            )
+            detail = (
+                f"{located.severity.value} {located.rule_id}"
+                if located is not None
+                else last_clicked.issue_id
+            )
+            st.info(
+                f"Clicked {last_clicked.label} in "
+                f"{last_clicked.sequence_id}: located issue {detail} "
+                "(shown in the selector and inspector)."
+            )
+        else:
+            st.info(
+                f"Clicked {last_clicked.label} in "
+                f"{last_clicked.sequence_id}: no issue touches it; the "
+                f"inspector shows track {last_clicked.focus_track_id}."
+            )
     render_track_inspector(normalized, report, selected_issue)
 
     st.subheader("Export")
@@ -486,6 +557,9 @@ def main() -> None:
             st.session_state.pop("cl_exports", None)
             st.session_state.pop("selected_issue_id", None)
             st.session_state.pop("severity_filter", None)
+            st.session_state.pop("_pending_lineage_click", None)
+            st.session_state.pop("_handled_lineage_click", None)
+            st.session_state.pop("cl_clicked", None)
 
     if "cl_report" in st.session_state:
         _render_results()

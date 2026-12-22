@@ -23,8 +23,10 @@ Gates asserted (exactly the spec wording, not a narrower proxy):
 - A3: holdout clean false-positive rate (fixture unit, ERROR or WARN)
   <= 0.05.
 - A4: hard invariants exact on all 500 fixtures: the predicted
-  STRUCT.*/TIME.GAP_EXCEEDED set (rule_id, track_ids, frame_range,
-  severity) equals the oracle's independently scanned expected set.
+  STRUCT.*/TIME.* set (rule_id, track_ids, frame_range, severity),
+  including TIME.TIMESTAMP_REVERSAL, equals the oracle's independently
+  scanned expected set.  The time_gap class covers both gap and
+  timestamp-reversal subtypes (section 12.1 time break / reversal).
 - A5: unobservable-swap abstention 100%: every such fixture (dev and
   holdout) yields an UNDETERMINED swap candidate overlapping the
   labelled tracks and no confirmed (WARN) swap candidate.
@@ -595,7 +597,12 @@ def test_hard_invariants_exact_gate_a4(benchmark: Benchmark) -> None:
         hard["mismatches"][:10], indent=2, sort_keys=True
     )
     # Non-vacuous: every hard-category fixture expects >= 1 structural
-    # issue and every structural rule id is exercised somewhere.
+    # issue, every structural rule id is exercised somewhere, and the
+    # timestamp-reversal subtype is present in both splits.
+    reversal_splits = {
+        f.split for f in benchmark.fixtures if f.subtype == "timestamp_reversal"
+    }
+    assert reversal_splits == {"dev", "holdout"}
     seen_rules: Counter[str] = Counter()
     for fixture in benchmark.fixtures:
         expected = [

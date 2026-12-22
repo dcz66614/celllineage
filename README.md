@@ -151,7 +151,7 @@ instead of aborting the audit. The full contract is in
 | Field | Contents |
 |---|---|
 | `schema` | Always `celllineage.report/1` |
-| `project_version`, `input_sha256`, `config_sha256` | Provenance and reproducibility anchors |
+| `project_version`, `input_sha256`, `config_sha256` | Provenance and reproducibility anchors (`input_sha256` hashes the normalized input; the CLI also records the raw file hash as `run_metadata.input_file_sha256`) |
 | `summary` | `sequences`, `detections`, `tracklets`, `lineage_components`, `error_count`, `warning_count`, `undetermined_count` |
 | `issues[]` | `issue_id`, `rule_id`, `severity`, `sequence_id`, `track_ids`, `frame_range`, `evidence` (source rows, observed values, thresholds), `explanation`, `limitations` |
 | `graph` | Tracklet node references and parent-child edges (the raw input table is not embedded) |
@@ -177,6 +177,7 @@ Full definitions, thresholds, and calibration notes:
 | `STRUCT.LINEAGE_CYCLE` | `ERROR` | Directed cycle in the parent-child graph |
 | `STRUCT.DIVISION_COUNT` | `ERROR` | Only an explicit `division_complete` requires exactly two children; `division_partial` allows one or two; undeclared divisions are not hard errors |
 | `TIME.GAP_EXCEEDED` | `WARN` (`ERROR` in strict mode) | More missing frames than `--max-gap-frames` allows (default 2). Gaps can be genuine — entering/leaving the field, occlusion, dropped frames — so they are not hard errors by default |
+| `TIME.TIMESTAMP_REVERSAL` | `ERROR` (`WARN` on a repeat) | Within one tracklet, `timestamp` must strictly increase with `frame`; a decrease is an error, an equal timestamp across frames a warning (coarse clock resolution). Rows without timestamps are skipped, never imputed |
 | `MOTION.OUTLIER` | `WARN` / `UNASSESSED` | Speed/acceleration robust (median/MAD) outliers within a tracklet, with materiality gates. No default absolute speed threshold |
 | `MOTION.PAIRWISE_ID_SWAP_CANDIDATE` | `WARN` / `UNDETERMINED` | Swapped-assignment constant-velocity residual far below the recorded assignment. A candidate for human review, never proof of an identity exchange |
 
@@ -215,7 +216,11 @@ where identity is not observable from coordinates.
   performance on real microscopy data.
 - **`UNDETERMINED` and `UNASSESSED` are abstentions, not passes.**
   `UNDETERMINED` means coordinate evidence cannot decide identity at a
-  close encounter; `UNASSESSED` means a motion rule could not be evaluated
+  close encounter, an ambiguous residual improvement, a meet/approach
+  (within one mean step) where history is insufficient to predict, or a
+  declared division/fusion context (siblings, parent-child coexistence,
+  fusion co-parents) that meets/approaches or improves at all below the
+  warning gates; `UNASSESSED` means a motion rule could not be evaluated
   (for example a tracklet too short for robust statistics). Neither means
   "checked and fine", and neither is counted as a detection.
 - **A swap candidate is not proof of an identity exchange.** A
@@ -223,7 +228,14 @@ where identity is not observable from coordinates.
   assignment fits constant-velocity motion better than the recorded one.
   When two similar cells swap identities in a way that leaves coordinates
   and motion smooth, coordinates and IDs alone cannot distinguish a real
-  crossing from an ID swap — those cases are reported `UNDETERMINED`.
+  crossing from an ID swap — where such a case presents as a close
+  encounter, an ambiguous improvement, an insufficient-history approach,
+  or a division/fusion-context encounter, it is reported `UNDETERMINED`.
+  A pair that never meets or approaches and shows no swap improvement
+  (for example two distant parallel tracks with insufficient history)
+  produces no swap issue at all: there is no identity candidate to
+  abstain on, and that silence is not a claim that a signature-free
+  exchange did not happen.
 - **Motion findings are warnings.** Speed/acceleration outliers are
   relative to the tracklet's own median/MAD unless you configure an
   absolute limit with units. A genuine rapid movement, a segmentation

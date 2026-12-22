@@ -32,7 +32,12 @@ from celllineage.core.types import Severity  # noqa: E402
 from celllineage.io.csv import IDENTITY_COLUMN_MAP, CsvInputError  # noqa: E402
 from celllineage.ui import app as ui_app  # noqa: E402
 from celllineage.ui.app import build_demo_table, export_bytes, parse_uploaded_bytes  # noqa: E402
-from celllineage.ui.lineage_view import build_lineage_figure, edge_severity  # noqa: E402
+from celllineage.ui.lineage_view import (  # noqa: E402
+    build_lineage_figure,
+    edge_severity,
+    resolve_plotly_selection,
+    selection_signature,
+)
 from celllineage.ui.overview import (  # noqa: E402
     filter_issues,
     kpi_values,
@@ -116,6 +121,96 @@ def test_lineage_figure_colours_anomalous_edges(demo: tuple[object, object]) -> 
     colours = {trace.line.color for trace in figure.data if trace.line is not None}
     assert "#c0392b" in colours  # ERROR red present on node/edge traces
     assert figure.layout.shapes  # selected-issue frame band drawn
+
+
+def _click_event(customdata: list[str]) -> dict[str, object]:
+    """A streamlit 1.69 plotly selection event for one clicked point."""
+    return {
+        "selection": {
+            "points": [
+                {
+                    "curve_number": 0,
+                    "point_number": 1,
+                    "point_index": 1,
+                    "x": 0,
+                    "y": 1,
+                    "customdata": customdata,
+                }
+            ],
+            "point_indices": [1],
+            "box": [],
+            "lasso": [],
+        }
+    }
+
+
+def test_lineage_figure_traces_carry_click_customdata(
+    demo: tuple[object, object],
+) -> None:
+    normalized, report = demo
+    figure = build_lineage_figure(normalized, report, "DEMO-clean-division")  # type: ignore[arg-type]
+    customdata = [list(trace.customdata[0]) for trace in figure.data]
+    assert ["edge", "DEMO-clean-division", "10", "11"] in customdata
+    assert ["node", "DEMO-clean-division", "10"] in customdata
+    # Every trace has a midpoint marker as a click target.
+    assert all(len(trace.x) == 3 for trace in figure.data)
+
+
+def test_resolve_plotly_selection_node_and_edge(demo: tuple[object, object]) -> None:
+    _, report = demo
+    node_click = resolve_plotly_selection(
+        _click_event(["node", "DEMO-duplicate", "10"]), report  # type: ignore[arg-type]
+    )
+    assert node_click is not None
+    assert node_click.kind == "node"
+    assert node_click.focus_track_id == "10"
+    located = next(i for i in report.issues if i.issue_id == node_click.issue_id)  # type: ignore[attr-defined]
+    assert located.severity is Severity.ERROR
+    assert "10" in located.track_ids
+
+    # Clean edge: no issue touches it, so the click locates the track.
+    edge_click = resolve_plotly_selection(
+        _click_event(["edge", "DEMO-clean-division", "10", "12"]), report  # type: ignore[arg-type]
+    )
+    assert edge_click is not None
+    assert edge_click.kind == "edge"
+    assert edge_click.issue_id is None
+    assert edge_click.focus_track_id == "12"
+
+    # Empty/malformed selections resolve to None, never raise.
+    assert resolve_plotly_selection(None, report) is None  # type: ignore[arg-type]
+    assert resolve_plotly_selection({"selection": {"points": []}}, report) is None  # type: ignore[arg-type]
+    assert resolve_plotly_selection(_click_event(["bogus"]), report) is None  # type: ignore[arg-type]
+    assert selection_signature({"selection": {"points": []}}) == ""
+    assert selection_signature(_click_event(["node", "S", "1"])) != selection_signature(
+        _click_event(["node", "S", "2"])
+    )
+
+
+def test_resolve_edge_click_prefers_issue_naming_both_ends() -> None:
+    from celllineage.core.types import AuditReport, Issue
+
+    def issue(issue_id: str, severity: Severity, tracks: tuple[str, ...]) -> Issue:
+        return Issue(
+            issue_id=issue_id,
+            rule_id="TEST.RULE",
+            severity=severity,
+            sequence_id="S",
+            track_ids=tracks,
+            frame_range=(0, 1),
+            evidence={"source_rows": [2]},
+            explanation="test",
+        )
+
+    report = AuditReport(
+        issues=(
+            issue("touching-error", Severity.ERROR, ("10",)),
+            issue("both-ends-warn", Severity.WARN, ("10", "11")),
+        )
+    )
+    click = resolve_plotly_selection(_click_event(["edge", "S", "10", "11"]), report)
+    assert click is not None
+    assert click.issue_id == "both-ends-warn"
 
 
 def test_track_figure_and_table(demo: tuple[object, object]) -> None:
@@ -258,3 +353,61 @@ def test_app_demo_flow_with_apptest() -> None:
     assert "UNDETERMINED" in rendered
     assert "abstention" in rendered
     assert "does not" in rendered and "prove the identities were exchanged" in rendered
+
+
+def test_app_lineage_click_locates_issue_with_apptest() -> None:
+    """FR-04/A9: clicking a node/edge locates its issue (P1-3).
+
+    AppTest has no plotly element, but streamlit 1.69 delivers the
+    chart selection through session state, so injecting the documented
+    selection shape under the chart key simulates the click rerun
+    exactly as the browser would produce it (verified against the
+    installed streamlit: the injected mapping reaches the app, the
+    pending-click rerun applies it, and the signature guard prevents
+    a rerun loop on the next run).
+    """
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(_UI_DIR / "app.py"), default_timeout=60).run()
+    at.sidebar.button(key="load_demo").click().run()
+    at.button(key="run_audit").click().run()
+    assert not at.exception
+    assert at.selectbox(key="lineage_sequence").value == "DEMO-duplicate"
+    report = at.session_state["cl_report"]
+    default_issue_id = at.session_state["selected_issue_id"]
+
+    def click(customdata: list[str]) -> None:
+        at.session_state["lineage_chart"] = _click_event(customdata)
+        at.run()
+        assert not at.exception
+
+    def rendered_info() -> str:
+        return "\n".join(element.value for element in at.info)
+
+    # Node with no issue: inspector moves to it, selector unchanged.
+    click(["node", "DEMO-duplicate", "11"])
+    assert at.selectbox(key="inspector_track").value == "11"
+    assert at.session_state["selected_issue_id"] == default_issue_id
+    assert "no issue touches it" in rendered_info()
+
+    # Node with ERRORs: selector + inspector locate the worst issue.
+    expected = resolve_plotly_selection(
+        _click_event(["node", "DEMO-duplicate", "10"]), report
+    )
+    assert expected is not None and expected.issue_id is not None
+    click(["node", "DEMO-duplicate", "10"])
+    assert at.session_state["selected_issue_id"] == expected.issue_id
+    assert at.selectbox(key="inspector_track").value == "10"
+    assert "located issue ERROR" in rendered_info()
+    # The persisting selection must not re-trigger on a plain rerun.
+    at.run()
+    assert not at.exception
+    assert at.session_state["selected_issue_id"] == expected.issue_id
+
+    # Edge click on the clean division sequence locates the child track.
+    at.selectbox(key="lineage_sequence").set_value("DEMO-clean-division").run()
+    assert not at.exception
+    click(["edge", "DEMO-clean-division", "10", "12"])
+    assert at.selectbox(key="inspector_sequence").value == "DEMO-clean-division"
+    assert at.selectbox(key="inspector_track").value == "12"
+    assert "Clicked edge 10 -> 12" in rendered_info()

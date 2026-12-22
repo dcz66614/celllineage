@@ -198,6 +198,60 @@ def test_parent_division_subtypes_cover_spec_cases():
     assert cycle_lengths == {2, 3}
 
 
+def test_timestamp_reversal_subtype_is_injected_and_labelled():
+    reversal = [f for f in fixtures() if f.subtype == "timestamp_reversal"]
+    assert len(reversal) == SUBTYPE_WEIGHTS["time_gap"]["timestamp_reversal"] == 24
+    # Present in both splits, so holdout measures the reversal subtype.
+    assert {f.split for f in reversal} == {"dev", "holdout"}
+    gap = [f for f in fixtures() if f.category == "time_gap"]
+    assert len(gap) == BASE_CATEGORY_COUNTS["time_gap"] == 70
+    for fixture in reversal:
+        label = fixture.truth[0]
+        assert label.category == "time_gap"
+        assert label.rule_ids == ("TIME.TIMESTAMP_REVERSAL",)
+        assert label.expected_severity == "ERROR"
+        (target_id,) = label.track_ids
+        rows = sorted(
+            (r for r in fixture.rows if r["track_id"] == target_id),
+            key=lambda r: r["frame"],
+        )
+        frames = [r["frame"] for r in rows]
+        stamps = [r["timestamp"] for r in rows]
+        # Contiguous frames (no gap injection) and a strictly decreasing
+        # run after the labelled peak frame.
+        assert frames == list(range(frames[0], frames[0] + len(frames)))
+        peak = label.details["peak_frame"]
+        assert label.frame_range == (peak, frames[-1])
+        violating = [
+            [a, b]
+            for a, b, sa, sb in zip(frames, frames[1:], stamps, stamps[1:], strict=False)
+            if sb < sa
+        ]
+        assert violating == label.details["violating_frame_pairs"]
+        assert violating  # non-vacuous
+        # The independent oracle expects exactly the reversal issues.
+        expected = oracle_fixtures.expected_issues(fixture)
+        assert {e.rule_id for e in expected} == {"TIME.TIMESTAMP_REVERSAL"}
+        assert len(expected) == len(violating)
+        assert all(e.severity == "ERROR" for e in expected)
+    # No other fixture carries a non-increasing timestamp run.
+    for fixture in fixtures():
+        if fixture.subtype == "timestamp_reversal":
+            continue
+        by_track = {}
+        for row in fixture.rows:
+            by_track.setdefault(row["track_id"], []).append(row)
+        for track_rows in by_track.values():
+            # One stamp per frame (duplicate injections repeat a frame).
+            stamp_by_frame = {}
+            for r in track_rows:
+                stamp_by_frame.setdefault(r["frame"], r["timestamp"])
+            stamps = [stamp_by_frame[f] for f in sorted(stamp_by_frame)]
+            assert all(b > a for a, b in zip(stamps, stamps[1:], strict=False)), (
+                fixture.fixture_id
+            )
+
+
 def test_observable_swaps_are_observable():
     swaps = [f for f in fixtures() if f.category == "observable_swap"]
     assert len(swaps) == BASE_CATEGORY_COUNTS["observable_swap"]

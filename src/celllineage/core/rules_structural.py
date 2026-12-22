@@ -19,7 +19,8 @@ when omitted). Relevant config fields:
 - ``allow_external_parents``: downgrade ``STRUCT.PARENT_NOT_FOUND`` from
   ERROR to INFO (parents may legitimately live outside the exported table).
 
-Rules (severity per plan section 4.2): ``STRUCT.DUPLICATE_NODE``,
+Rules (severity per plan section 4.2, plus FR-05 time order):
+``STRUCT.DUPLICATE_NODE``,
 ``STRUCT.DUPLICATE_TRACK_FRAME``, ``STRUCT.INCONSISTENT_PARENT``,
 ``STRUCT.PARENT_NOT_FOUND``, ``STRUCT.PARENT_TIME_ORDER``
 (``parent.end_frame >= child.start_frame``), ``STRUCT.MULTIPLE_PARENTS``
@@ -27,7 +28,14 @@ Rules (severity per plan section 4.2): ``STRUCT.DUPLICATE_NODE``,
 and evidence, edges never dropped), ``STRUCT.LINEAGE_CYCLE``,
 ``STRUCT.DIVISION_COUNT`` (``division_complete`` requires exactly two
 children; ``division_partial`` allows one or two; an undeclared division
-is never reported) and ``TIME.GAP_EXCEEDED``.
+is never reported), ``TIME.GAP_EXCEEDED`` and
+``TIME.TIMESTAMP_REVERSAL`` (FR-05: within one tracklet the timestamp must
+strictly increase with frame; a decrease between successive timestamped
+observations is an ERROR, an equal timestamp across two distinct frames
+is a WARN -- repeated time. Rows without a timestamp are skipped, so a
+tracklet with no timestamps at all is never reported, and duplicate
+detections in one frame are left to the duplicate rules: per frame only
+the earliest-source-row timestamped detection represents the frame).
 
 Conventions shared with the independent oracle
 (``tests/property/oracle_fixtures.py``): a duplicate node key yields both
@@ -83,6 +91,7 @@ __all__ = [
     "RULE_MULTIPLE_PARENTS",
     "RULE_PARENT_NOT_FOUND",
     "RULE_PARENT_TIME_ORDER",
+    "RULE_TIMESTAMP_REVERSAL",
     "STRUCTURAL_RULE_IDS",
     "run_structural_rules",
 ]
@@ -96,6 +105,7 @@ RULE_MULTIPLE_PARENTS = "STRUCT.MULTIPLE_PARENTS"
 RULE_LINEAGE_CYCLE = "STRUCT.LINEAGE_CYCLE"
 RULE_DIVISION_COUNT = "STRUCT.DIVISION_COUNT"
 RULE_GAP_EXCEEDED = "TIME.GAP_EXCEEDED"
+RULE_TIMESTAMP_REVERSAL = "TIME.TIMESTAMP_REVERSAL"
 
 STRUCTURAL_RULE_IDS: tuple[str, ...] = (
     RULE_DUPLICATE_NODE,
@@ -107,6 +117,7 @@ STRUCTURAL_RULE_IDS: tuple[str, ...] = (
     RULE_LINEAGE_CYCLE,
     RULE_DIVISION_COUNT,
     RULE_GAP_EXCEEDED,
+    RULE_TIMESTAMP_REVERSAL,
 )
 
 DIVISION_COMPLETE = "division_complete"
@@ -545,6 +556,92 @@ def _gap_issues(graph: LineageGraph, config: AuditConfig) -> list[Issue]:
     return issues
 
 
+def _timestamp_issues(graph: LineageGraph) -> list[Issue]:
+    """FR-05 time order: timestamp must strictly increase with frame.
+
+    Successive *timestamped* observations of one tracklet are compared in
+    frame order (rows without a timestamp are skipped, never imputed).
+    A decrease is ``TIME.TIMESTAMP_REVERSAL`` ERROR; an equal timestamp on
+    two distinct frames is the same rule at WARN (repeated time may be a
+    coarse timestamp resolution). Duplicate detections within one frame
+    are represented by their earliest source row only -- the duplicate
+    rules already report that violation.
+    """
+    issues: list[Issue] = []
+    for node in graph.nodes:
+        representative: dict[int, Detection] = {}
+        for detection in sorted(
+            node.detections, key=lambda d: (d.frame, d.source_row)
+        ):
+            if detection.timestamp is None:
+                continue
+            representative.setdefault(detection.frame, detection)
+        ordered = [representative[frame] for frame in sorted(representative)]
+        for previous, current in zip(ordered, ordered[1:], strict=False):
+            assert previous.timestamp is not None
+            assert current.timestamp is not None
+            delta = current.timestamp - previous.timestamp
+            if delta > 0:
+                continue
+            reversed_time = delta < 0
+            issues.append(
+                _issue(
+                    rule_id=RULE_TIMESTAMP_REVERSAL,
+                    severity=Severity.ERROR if reversed_time else Severity.WARN,
+                    sequence_id=graph.sequence_id,
+                    track_ids=(node.track_id,),
+                    frame_range=(previous.frame, current.frame),
+                    source_rows=[previous.source_row, current.source_row],
+                    observed={
+                        "previous_frame": previous.frame,
+                        "frame": current.frame,
+                        "previous_timestamp": previous.timestamp,
+                        "timestamp": current.timestamp,
+                        "timestamp_delta": delta,
+                    },
+                    threshold=(
+                        "timestamp strictly increasing with frame "
+                        "(timestamp_delta > 0)"
+                    ),
+                    explanation=(
+                        f"Tracklet {node.track_id!r} timestamp "
+                        + (
+                            f"decreases from {previous.timestamp} at frame "
+                            f"{previous.frame} to {current.timestamp} at "
+                            f"frame {current.frame}; time runs backwards "
+                            "inside one tracklet."
+                            if reversed_time
+                            else f"repeats {current.timestamp} at frames "
+                            f"{previous.frame} and {current.frame}; two "
+                            "distinct frames carry the same timestamp."
+                        )
+                    ),
+                    limitations=(
+                        (
+                            "Timestamps are compared as exported; a clock "
+                            "reset, a descending sort, or merged exports "
+                            "with different time origins look the same. "
+                            "Rows without a timestamp are skipped."
+                        )
+                        if reversed_time
+                        else (
+                            "A coarse timestamp resolution can legitimately "
+                            "stamp two frames alike; this is a warning, "
+                            "not proof of an export error."
+                        ),
+                    ),
+                    extra_evidence={
+                        "previous_frame": previous.frame,
+                        "frame": current.frame,
+                        "previous_timestamp": previous.timestamp,
+                        "timestamp": current.timestamp,
+                        "timestamp_delta": delta,
+                    },
+                )
+            )
+    return issues
+
+
 def run_structural_rules(
     normalized: NormalizedSequenceSet,
     config: AuditConfig | None = None,
@@ -564,6 +661,7 @@ def run_structural_rules(
         issues.extend(_cycle_issues(graph))
         issues.extend(_division_issues(graph))
         issues.extend(_gap_issues(graph, cfg))
+        issues.extend(_timestamp_issues(graph))
     issues.sort(
         key=lambda i: (
             i.sequence_id,

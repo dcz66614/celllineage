@@ -7,8 +7,10 @@ Contract (PROJECT_BOOK FR-01/FR-02, section 11):
   report. Rows keep their 1-based source line number (header = 1).
 - A bad header (empty file, blank or duplicated column names, missing mapped
   columns) raises :class:`CsvInputError` with a readable message naming what
-  was expected and what was found. Row-level data problems are *not* raised
-  here; normalization reports them as issues.
+  was expected and what was found. Mapping one source column to several
+  canonical fields (e.g. ``x`` and ``y`` both reading ``"x"``) is likewise a
+  :class:`CsvInputError`, never a silent duplication of values. Row-level
+  data problems are *not* raised here; normalization reports them as issues.
 - The TrackMate preset maps the spots-in-tracks export columns. That export
   carries no parent or event column, so those stay unmapped and therefore
   ``None`` after normalization — parents are never guessed.
@@ -23,7 +25,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from celllineage.core.normalize import SOURCE_ROW_KEY, normalize_table
+from celllineage.core.normalize import (
+    SOURCE_ROW_KEY,
+    duplicate_mapped_columns,
+    normalize_table,
+)
 from celllineage.core.types import ColumnMap, NormalizedSequenceSet
 
 MAX_CSV_BYTES = 50 * 1024 * 1024
@@ -236,6 +242,17 @@ def _resolve_map(
         }
         cmap = ColumnMap.model_validate(kept)
 
+    reused = duplicate_mapped_columns(cmap)
+    if reused:
+        detail = "; ".join(
+            f"column {column!r} mapped to {', '.join(fields)}"
+            for column, fields in reused.items()
+        )
+        raise CsvInputError(
+            "One source column may not feed several canonical fields: "
+            + detail
+            + ". Map each canonical field to its own column."
+        )
     missing = {
         field: column
         for field, column in cmap.mapped_columns().items()

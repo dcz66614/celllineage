@@ -10,7 +10,22 @@ Contract (PROJECT_BOOK sections 9.1, 10.2; FR-02, FR-03):
 - Row-level data problems (empty required values, non-finite coordinates,
   illegal frames) become ``VALIDATION.*`` issues citing the source row, and
   the row is excluded from detections. Duplicate node keys are reported and
-  *kept*, so structural rules still see them.
+  *kept*, so structural rules still see them. Every ``VALIDATION.*`` issue
+  carries the section 9.5 witness fields (``source_rows``, ``observed``,
+  ``threshold``) and non-empty ``limitations``.
+- String IDs are preserved verbatim (only surrounding whitespace is
+  stripped): ``"001"``, ``"1"``, ``"1.0"``, ``"+1"``, ``"1e3"`` and
+  ``"9007199254740993"`` are six distinct IDs and never collapse through a
+  float round-trip. Only genuinely numeric cell values (``int``/``float``
+  from a DataFrame-like input) are canonicalized, so ``10`` and ``10.0``
+  both become ``"10"``. ``source_node_id`` is verbatim for string cells
+  (no stripping either); the missing-value markers below still count as
+  absent. A consequence: a parent declared as ``"10.0"`` does not match a
+  track exported as ``"10"`` -- fix the export, the audit does not guess.
+- One source column may not feed two canonical fields: a column map that
+  maps the same source column to more than one field raises ``ValueError``
+  instead of silently duplicating the values (e.g. ``x`` and ``y`` both
+  reading column ``"x"``).
 - Output ordering is deterministic: detections sorted by
   (sequence_id, track_id, frame, source_row), tracklets by
   (sequence_id, track_id), issues by (rule_id, sequence_id, source rows).
@@ -46,9 +61,19 @@ def _is_missing(value: Any) -> bool:
 
 
 def _as_id(value: Any) -> str | None:
-    """Normalize an ID cell to a string; integral floats lose the ``.0``."""
+    """Normalize an ID cell to a string without collapsing distinct IDs.
+
+    String cells are verbatim apart from surrounding whitespace: ``"001"``,
+    ``"1e3"`` and ``"9007199254740993"`` stay exactly as exported and never
+    pass through ``float`` (which would merge them with ``"1"``, ``"1000"``
+    and ``"9007199254740992"``). Only numeric-typed cells are
+    canonicalized: ``int`` keeps its exact decimal form and an integral
+    ``float`` loses the ``.0``.
+    """
     if _is_missing(value) or isinstance(value, bool):
         return None
+    if isinstance(value, int):
+        return str(value)
     if isinstance(value, float):
         if not math.isfinite(value):
             return None
@@ -56,18 +81,37 @@ def _as_id(value: Any) -> str | None:
     text = str(value).strip()
     if text.lower() in _MISSING_STRINGS:
         return None
-    # CSV exports often render integer IDs as "10.0".
-    try:
-        number = float(text)
-    except ValueError:
-        return text
-    if math.isfinite(number) and number.is_integer() and _looks_numeric(text):
-        return str(int(number))
     return text
 
 
-def _looks_numeric(text: str) -> bool:
-    return all(ch.isdigit() or ch in "+-.eE" for ch in text)
+def _as_verbatim_id(value: Any) -> str | None:
+    """``source_node_id``: string cells are preserved exactly as exported.
+
+    No stripping and no numeric reinterpretation; only the missing-value
+    markers (empty, ``nan``, ``none``, ...) count as absent. Numeric-typed
+    cells fall back to the canonical form of :func:`_as_id`.
+    """
+    if isinstance(value, str):
+        if value.strip().lower() in _MISSING_STRINGS:
+            return None
+        return value
+    return _as_id(value)
+
+
+def duplicate_mapped_columns(column_map: ColumnMap) -> dict[str, list[str]]:
+    """Source columns mapped to more than one canonical field.
+
+    Returns ``{source_column: [field, ...]}`` for every reused column;
+    empty when the mapping is one-to-one.
+    """
+    by_column: dict[str, list[str]] = {}
+    for field, column in column_map.mapped_columns().items():
+        by_column.setdefault(column, []).append(field)
+    return {
+        column: sorted(fields)
+        for column, fields in sorted(by_column.items())
+        if len(fields) > 1
+    }
 
 
 def _as_frame(value: Any) -> int | None:
@@ -95,6 +139,15 @@ def _as_finite_float(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _observed_value(value: Any) -> Any:
+    """JSON-safe rendering of a raw cell for the evidence witness."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else repr(value)
+    return repr(value)
+
+
 def _issue(
     rule_id: str,
     sequence_id: str,
@@ -102,9 +155,17 @@ def _issue(
     frame_range: tuple[int, int] | None,
     source_rows: list[int],
     explanation: str,
+    *,
+    observed: Any,
+    threshold: Any,
+    limitations: tuple[str, ...],
     extra_evidence: dict[str, Any] | None = None,
 ) -> Issue:
-    evidence: dict[str, Any] = {"source_rows": source_rows}
+    evidence: dict[str, Any] = {
+        "source_rows": source_rows,
+        "observed": _observed_value(observed),
+        "threshold": threshold,
+    }
     if extra_evidence:
         evidence.update(extra_evidence)
     suffix = "-".join(str(r) for r in source_rows)
@@ -117,6 +178,7 @@ def _issue(
         frame_range=frame_range,
         evidence=evidence,
         explanation=explanation,
+        limitations=limitations,
     )
 
 
@@ -138,8 +200,9 @@ def normalize_table(
     """Normalize raw rows according to ``column_map``.
 
     Raises ``ValueError`` only for contract-level problems (empty coordinate
-    unit, non-positive frame interval, invalid column map). Row-level data
-    problems are reported as issues in the result, never raised.
+    unit, non-positive frame interval, invalid column map, one source
+    column mapped to several canonical fields). Row-level data problems
+    are reported as issues in the result, never raised.
     """
     if not coordinate_unit or not coordinate_unit.strip():
         raise ValueError("coordinate_unit must be a non-empty string")
@@ -152,6 +215,17 @@ def normalize_table(
         if isinstance(column_map, ColumnMap)
         else ColumnMap.model_validate(dict(column_map))
     )
+    reused = duplicate_mapped_columns(cmap)
+    if reused:
+        detail = "; ".join(
+            f"column {column!r} mapped to {', '.join(fields)}"
+            for column, fields in reused.items()
+        )
+        raise ValueError(
+            "One source column may not feed several canonical fields: "
+            + detail
+            + ". Map each canonical field to its own column."
+        )
 
     detections: list[Detection] = []
     issues: list[Issue] = []
@@ -174,13 +248,23 @@ def normalize_table(
         x = _as_finite_float(cell("x"))
         y = _as_finite_float(cell("y"))
 
-        problems: list[tuple[str, str, dict[str, Any]]] = []
+        # (rule_id, explanation, observed, threshold, limitations, extra)
+        problems: list[
+            tuple[str, str, Any, Any, tuple[str, ...], dict[str, Any]]
+        ] = []
+        row_excluded = (
+            "The row is excluded from detections; no value was imputed "
+            "or guessed for it.",
+        )
         if track_id is None:
             problems.append(
                 (
                     "VALIDATION.MISSING_TRACK_ID",
                     "Required track_id is empty or missing.",
-                    {"column": cmap.track_id},
+                    cell("track_id"),
+                    "non-empty track_id",
+                    row_excluded,
+                    {"column": cmap.track_id, "value": repr(cell("track_id"))},
                 )
             )
         if frame is None:
@@ -188,6 +272,9 @@ def normalize_table(
                 (
                     "VALIDATION.ILLEGAL_FRAME",
                     "Frame must be a non-negative integer.",
+                    cell("frame"),
+                    "non-negative integer frame",
+                    row_excluded,
                     {"column": cmap.frame, "value": repr(cell("frame"))},
                 )
             )
@@ -197,11 +284,14 @@ def normalize_table(
                     (
                         "VALIDATION.NON_FINITE_COORDINATE",
                         f"Coordinate {field} is empty, non-numeric, or non-finite.",
+                        cell(field),
+                        "finite number",
+                        row_excluded,
                         {"column": getattr(cmap, field), "value": repr(cell(field))},
                     )
                 )
         if problems:
-            for rule_id, explanation, extra in problems:
+            for rule_id, explanation, observed, threshold, limits, extra in problems:
                 issues.append(
                     _issue(
                         rule_id,
@@ -210,7 +300,10 @@ def normalize_table(
                         (frame, frame) if frame is not None else None,
                         [source_row],
                         explanation,
-                        extra,
+                        observed=observed,
+                        threshold=threshold,
+                        limitations=limits,
+                        extra_evidence=extra,
                     )
                 )
             continue
@@ -230,7 +323,16 @@ def normalize_table(
                         (frame, frame),
                         [source_row],
                         f"Optional field {field} is non-numeric or non-finite; treated as absent.",
-                        {"column": getattr(cmap, field), "value": repr(raw)},
+                        observed=raw,
+                        threshold="finite number or empty",
+                        limitations=(
+                            "The row is kept and the field is treated as "
+                            "absent; checks needing it skip this row.",
+                        ),
+                        extra_evidence={
+                            "column": getattr(cmap, field),
+                            "value": repr(raw),
+                        },
                     )
                 )
             optional_floats[field] = parsed_optional
@@ -253,7 +355,7 @@ def normalize_table(
                 confidence=optional_floats["confidence"],
                 area=optional_floats["area"],
                 mean_intensity=optional_floats["mean_intensity"],
-                source_node_id=_as_id(cell("source_node_id")),
+                source_node_id=_as_verbatim_id(cell("source_node_id")),
             )
         )
 
@@ -274,7 +376,13 @@ def normalize_table(
                     sorted(d.source_row for d in group),
                     "Duplicate node key (sequence_id, frame, track_id); all rows kept "
                     "for structural rules.",
-                    {"node_key": [sequence_id, frame, track_id]},
+                    observed=len(group),
+                    threshold=1,
+                    limitations=(
+                        "All duplicate rows are kept; the audit cannot "
+                        "tell which one is correct.",
+                    ),
+                    extra_evidence={"node_key": [sequence_id, frame, track_id]},
                 )
             )
 

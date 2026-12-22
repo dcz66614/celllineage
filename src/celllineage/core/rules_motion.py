@@ -94,17 +94,40 @@ it does not prove an identity exchange (no appearance or ground-truth
 information is used).
 
 UNDETERMINED (abstention) is emitted, grouped per contiguous run of
-transitions for a pair, when identity cannot be resolved from coordinates:
-the pair is in a close encounter (minimum inter-track distance at ``t`` or
-``t + 1`` at most ``encounter_distance_ratio``, default 0.35, times the
-mean step length -- dev close-crossing-clean encounters measure >= ~0.55
-while unobservable swaps measure <= ~0.13), or the swapped assignment
-improves but below the WARN margin/ratio gates, or a close pair lacks the
-history needed to predict.  Distant pairs with insufficient history produce
-no issue: there is no candidate to abstain on.  This is what makes
+transitions for a pair, when identity cannot be resolved from coordinates
+(section 9.4 / FR-09: insufficient observations, or an unmodelled
+encounter/division/fusion event):
+
+- close encounter: minimum inter-track distance at ``t`` or ``t + 1`` at
+  most ``encounter_distance_ratio`` (default 0.35) times the mean step
+  length -- dev close-crossing-clean encounters measure >= ~0.55 while
+  unobservable swaps measure <= ~0.13;
+- ambiguous improvement: the swapped assignment improves but below the
+  WARN margin/ratio gates;
+- insufficient-history approach: the pair lacks the history needed to
+  predict *and* the tracklets meet or approach, i.e. the minimum
+  inter-track distance is at most ``approach_distance_ratio`` (default
+  1.0, one mean step -- within a single frame's displacement the two
+  identities could interchange) times the mean step length;
+- division/fusion context: the pair is declared siblings (shared parent),
+  a parent-child pair coexisting at adjacent frames, or the two declared
+  parents of one multi-parent (unsupported-fusion) child, *and* either
+  they meet/approach within the same approach gate, or the swapped
+  assignment improves at all (positive margin, improvement ratio below 1)
+  without clearing the WARN gates, or history is insufficient within the
+  approach gate.  Division and fusion are not modelled by the
+  constant-velocity comparison, so weaker evidence abstains here than for
+  an unrelated pair.
+
+Distant pairs with no encounter, no approach and no swap improvement
+produce no issue, including distant insufficient-history pairs: there is
+no identity candidate to abstain on, and abstaining on every distant pair
+would be combinatorial noise, not evidence.  That silence is scoped: it
+asserts nothing about a hypothetical smooth exchange that left no
+encounter/approach/improvement signature at all.  This is what makes
 unobservable smooth swaps abstain (A5) instead of being confirmed or
 silently passed, while a clean close crossing (``C_swap >> C_same``,
-encounter ratio above the gate) produces no issue at all.
+encounter ratio above the gate, no lineage context) produces no issue.
 
 Exact candidate pruning (performance, no semantic change)
 ----------------------------------------------------------
@@ -117,14 +140,17 @@ residual, ``s_A = ||r_A||^2``, and ``d = p_A,t+1 - p_B,t+1``.  Algebra
 gives ``C_swap - C_same = 2 * ||d||^2 + 2 * d . (r_A - r_B)``, hence
 ``C_same - C_swap <= -2 * ||d|| * (||d|| - ||r_A|| - ||r_B||)``: a
 positive margin (required for WARN, whose margin threshold is always
-positive, and for ambiguous-improvement UNDETERMINED) is impossible
+positive, and for ambiguous-improvement and division/fusion-context
+improvement UNDETERMINED) is impossible
 unless ``||d|| < ||r_A|| + ||r_B||``.  This is a residual bound, not a
 distance bound: a parallel-lane swap far from the other track has
 residuals of about the lane separation on both tracks, so it is
-retained.  A close encounter requires
-``min(dist_t, dist_t+1) <= encounter_ratio * mean_step``, i.e. the pair
+retained.  A close encounter or an approach (insufficient-history or
+division/fusion-context) requires
+``min(dist_t, dist_t+1) <= gate_ratio * mean_step`` with
+``gate_ratio = max(encounter_ratio, approach_ratio)``, i.e. the pair
 is within ``a_A + a_B`` at ``t`` or ``t + 1`` for
-``a = encounter_ratio * step / 2``.  So with per-track radius
+``a = gate_ratio * step / 2``.  So with per-track radius
 ``c = max(a, ||r||)`` (plus a 1e-9 relative slack for floating-point
 rounding), every classifiable pair is within ``c_A + c_B`` in x at ``t``
 or at ``t + 1``; an x-sorted sweep per frame enumerates exactly those
@@ -215,6 +241,14 @@ class MotionConfig:
       one.
     - ``encounter_distance_ratio``: close-encounter gate for UNDETERMINED
       abstention, as a multiple of the pair's mean step length.
+    - ``approach_distance_ratio``: wider meet/approach gate, same units,
+      applied only where the constant-velocity comparison is not
+      applicable: insufficient-history pairs and division/fusion-context
+      pairs (siblings, parent-child, fusion co-parents).  The default
+      1.0 is one mean step: at that separation the identities could
+      interchange within a single frame's displacement.  Values below
+      ``encounter_distance_ratio`` do not narrow the close-encounter
+      gate; the effective approach gate is the maximum of the two.
     """
 
     min_samples: int = 5
@@ -224,6 +258,7 @@ class MotionConfig:
     swap_margin_floor: float = 1.0
     swap_min_transitions_for_noise: int = 8
     encounter_distance_ratio: float = 0.35
+    approach_distance_ratio: float = 1.0
 
     def __post_init__(self) -> None:
         if self.min_samples < 2:
@@ -234,6 +269,7 @@ class MotionConfig:
             "swap_noise_factor",
             "swap_margin_floor",
             "encounter_distance_ratio",
+            "approach_distance_ratio",
         ):
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
@@ -288,6 +324,10 @@ class _TrackSeries:
     excluded_duplicate_frames: int
     by_frame: dict[int, _Point]
     frame_index: dict[int, int]
+    # Declared parents (all distinct declarations; >1 is the unsupported
+    # fusion case).  Used only to recognise division/fusion context for
+    # UNDETERMINED abstention (section 9.4); parents are never inferred.
+    parent_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -326,12 +366,23 @@ def _build_series(
     excluded: which row is correct is unknowable here.
     """
     grouped: dict[tuple[str, str], list[Detection]] = defaultdict(list)
+    declared_parents: dict[tuple[str, str], set[str]] = defaultdict(set)
     if normalized.tracklets:
         for tracklet in normalized.tracklets:
-            grouped[(tracklet.sequence_id, tracklet.track_id)].extend(tracklet.detections)
+            key = (tracklet.sequence_id, tracklet.track_id)
+            grouped[key].extend(tracklet.detections)
+            declared_parents[key].update(tracklet.parent_track_ids)
+            if tracklet.parent_track_id is not None:
+                declared_parents[key].add(tracklet.parent_track_id)
     else:
         for detection in normalized.detections:
             grouped[(detection.sequence_id, detection.track_id)].append(detection)
+    for (sequence_id, track_id), detections in grouped.items():
+        for detection in detections:
+            if detection.parent_track_id is not None:
+                declared_parents[(sequence_id, track_id)].add(
+                    detection.parent_track_id
+                )
 
     by_sequence_detections: dict[str, list[Detection]] = defaultdict(list)
     for (sequence_id, _track_id), detections in grouped.items():
@@ -372,6 +423,9 @@ def _build_series(
                 excluded_duplicate_frames=excluded,
                 by_frame={point.frame: point for point in points},
                 frame_index={point.frame: i for i, point in enumerate(points)},
+                parent_ids=frozenset(
+                    declared_parents.get((sequence_id, track_id), ())
+                ),
             )
         )
     for sequence_id in series_by_sequence:
@@ -724,6 +778,9 @@ class _PairTransition:
     same_cost: float | None = None
     swap_cost: float | None = None
     insufficient_history: bool = False
+    # "siblings" | "parent_child" | "fusion_co_parents" | None: declared
+    # division/fusion context (section 9.4 unmodelled-event abstention).
+    lineage_context: str | None = None
 
     @property
     def margin(self) -> float | None:
@@ -843,14 +900,18 @@ _NUMPY_PAIR_SUM_THRESHOLD = 32768
 
 
 def _candidate_pairs(
-    entries: list[_TransitionEntry], encounter_ratio: float
+    entries: list[_TransitionEntry], encounter_ratio: float, approach_ratio: float
 ) -> set[tuple[int, int]]:
     """Index pairs that could classify as WARN or UNDETERMINED.
 
-    See the module docstring for the proof.  Mixed 2D/3D pairs are
+    See the module docstring for the proof.  The encounter radius uses
+    ``max(encounter_ratio, approach_ratio)`` so insufficient-history and
+    division/fusion-context approaches are enumerated too; classification
+    still applies each gate only where it belongs.  Mixed 2D/3D pairs are
     judged in 2D and 3D/3D pairs in 3D, so the sweep runs per
     projection; a projection is skipped when no pair uses it.
     """
+    gate_ratio = max(encounter_ratio, approach_ratio)
     pairs: set[tuple[int, int]] = set()
     has_2d = any(entry.dimensions == 2 for entry in entries)
     has_3d = any(entry.dimensions == 3 for entry in entries)
@@ -863,7 +924,7 @@ def _candidate_pairs(
         slot = dimensions - 2
         radii = [
             max(
-                encounter_ratio * entry.step[slot] / 2.0,
+                gate_ratio * entry.step[slot] / 2.0,
                 entry.residual_len[slot],
             )
             * _PRUNE_SLACK
@@ -909,13 +970,17 @@ def _candidate_transition(
     entry_a: _TransitionEntry,
     entry_b: _TransitionEntry,
     encounter_ratio: float,
+    approach_ratio: float,
+    lineage_context: str | None,
 ) -> _PairTransition | None:
     """Evaluate one candidate pair with the original formulas.
 
     Returns ``None`` when the pair is provably no-issue: not a close
-    encounter and not margin-possible (see module docstring).  Such
-    transitions classify as ``None`` in the naive form and omitting
-    them does not affect run grouping (frame-adjacency keyed).
+    encounter, not an approach where the approach gate applies
+    (insufficient history or division/fusion context), and not
+    margin-possible (see module docstring).  Such transitions classify
+    as ``None`` in the naive form and omitting them does not affect run
+    grouping (frame-adjacency keyed).
     """
     dimensions = (
         3 if entry_a.dimensions == 3 and entry_b.dimensions == 3 else 2
@@ -932,6 +997,10 @@ def _candidate_transition(
     else:
         distance_ratio = 0.0 if min_distance == 0 else math.inf
     close_encounter = distance_ratio <= encounter_ratio
+    insufficient_history = not (entry_a.evaluated and entry_b.evaluated)
+    approach = distance_ratio <= max(encounter_ratio, approach_ratio) and (
+        insufficient_history or lineage_context is not None
+    )
     margin_possible = (
         entry_a.evaluated
         and entry_b.evaluated
@@ -939,7 +1008,7 @@ def _candidate_transition(
         <= (entry_a.residual_len[slot] + entry_b.residual_len[slot]) * _PRUNE_SLACK
         + _PRUNE_EPSILON
     )
-    if not close_encounter and not margin_possible:
+    if not close_encounter and not approach and not margin_possible:
         return None
     rows = (a_now.source_row, a_next.source_row, b_now.source_row, b_next.source_row)
     if (
@@ -960,6 +1029,7 @@ def _candidate_transition(
             distance_at_next=distance_at_next,
             source_rows=rows,
             insufficient_history=True,
+            lineage_context=lineage_context,
         )
     pred_a = entry_a.prediction[:dimensions]
     pred_b = entry_b.prediction[:dimensions]
@@ -980,6 +1050,7 @@ def _candidate_transition(
         ),
         same_cost=same_cost,
         swap_cost=swap_cost,
+        lineage_context=lineage_context,
     )
 
 
@@ -1080,6 +1151,47 @@ def _pair_sum_lower_quartile_numpy(
     return float(np.partition(all_sums, total // 4)[total // 4])
 
 
+def _lineage_contexts(
+    series_list: list[_TrackSeries],
+) -> dict[tuple[str, str], str]:
+    """Declared division/fusion context per unordered track pair.
+
+    ``parent_child``: one track declares the other as a parent (they
+    coexist at adjacent frames for a transition to exist at all).
+    ``siblings``: both declare a common parent -- division offspring,
+    whether or not the parent itself is in the table.  ``fusion_co_parents``:
+    both are declared parents of one multi-parent child (the unsupported
+    fusion case the structural rules report).  Priority is in that order
+    when several apply.  Nothing is inferred from proximity.
+    """
+    present = {series.track_id for series in series_list}
+    parents_of = {series.track_id: series.parent_ids for series in series_list}
+    contexts: dict[tuple[str, str], str] = {}
+
+    def pair_key(a: str, b: str) -> tuple[str, str]:
+        return (a, b) if _track_sort_key(a) <= _track_sort_key(b) else (b, a)
+
+    children_of: dict[str, list[str]] = defaultdict(list)
+    for child, parents in parents_of.items():
+        for parent in parents:
+            children_of[parent].append(child)
+            if parent in present and parent != child:
+                contexts[pair_key(parent, child)] = "parent_child"
+    for siblings in children_of.values():
+        ordered = sorted(set(siblings), key=_track_sort_key)
+        for i, a in enumerate(ordered):
+            for b in ordered[i + 1 :]:
+                contexts.setdefault(pair_key(a, b), "siblings")
+    for parents in parents_of.values():
+        if len(parents) < 2:
+            continue
+        ordered = sorted(parents & present, key=_track_sort_key)
+        for i, a in enumerate(ordered):
+            for b in ordered[i + 1 :]:
+                contexts.setdefault(pair_key(a, b), "fusion_co_parents")
+    return contexts
+
+
 def _swap_issues(
     sequence_id: str,
     series_list: list[_TrackSeries],
@@ -1089,6 +1201,7 @@ def _swap_issues(
 ) -> list[Issue]:
     if not config.enable_swap_candidates:
         return []
+    contexts = _lineage_contexts(series_list)
     entries_by_frame = _transition_entries(series_list)
     transitions_by_pair: dict[tuple[str, str], list[_PairTransition]] = {}
     for frame in sorted(entries_by_frame):
@@ -1096,10 +1209,18 @@ def _swap_issues(
         if len(entries) < 2:
             continue
         for i, j in sorted(
-            _candidate_pairs(entries, motion.encounter_distance_ratio)
+            _candidate_pairs(
+                entries,
+                motion.encounter_distance_ratio,
+                motion.approach_distance_ratio,
+            )
         ):
             transition = _candidate_transition(
-                entries[i], entries[j], motion.encounter_distance_ratio
+                entries[i],
+                entries[j],
+                motion.encounter_distance_ratio,
+                motion.approach_distance_ratio,
+                contexts.get((entries[i].track_id, entries[j].track_id)),
             )
             if transition is not None:
                 transitions_by_pair.setdefault(
@@ -1127,7 +1248,24 @@ def _swap_issues(
             and margin > 0
             and ratio <= config.swap_improvement_ratio
         )
-        if close_encounter or ambiguous_improvement:
+        approach_gate = max(
+            motion.encounter_distance_ratio, motion.approach_distance_ratio
+        )
+        approach = transition.distance_ratio <= approach_gate
+        # Section 9.4: observations insufficient at a meet/approach, or a
+        # division/fusion event the constant-velocity model does not
+        # represent -- abstain on weaker evidence than an unrelated pair.
+        insufficient_approach = transition.insufficient_history and approach
+        context_abstention = transition.lineage_context is not None and (
+            approach
+            or (margin is not None and ratio is not None and margin > 0 and ratio < 1)
+        )
+        if (
+            close_encounter
+            or ambiguous_improvement
+            or insufficient_approach
+            or context_abstention
+        ):
             return "undetermined"
         return None
 
@@ -1205,12 +1343,23 @@ def _swap_issue(
     if kind == "warn":
         reasons.append("swapped_assignment_more_consistent")
     else:
+        approach_gate = max(
+            motion.encounter_distance_ratio, motion.approach_distance_ratio
+        )
         if any(t.insufficient_history for t in run):
             reasons.append("insufficient_history")
+        if any(
+            t.insufficient_history
+            and motion.encounter_distance_ratio < t.distance_ratio <= approach_gate
+            for t in run
+        ):
+            reasons.append("insufficient_history_approach")
         if any(
             t.distance_ratio <= motion.encounter_distance_ratio for t in run
         ):
             reasons.append("close_encounter")
+        if any(t.lineage_context is not None for t in run):
+            reasons.append("division_or_fusion_context")
         if any(
             (t.margin or 0.0) > 0
             and t.improvement_ratio is not None
@@ -1218,6 +1367,14 @@ def _swap_issue(
             for t in run
         ):
             reasons.append("ambiguous_improvement_below_margin_gate")
+        elif any(
+            t.lineage_context is not None
+            and (t.margin or 0.0) > 0
+            and t.improvement_ratio is not None
+            and t.improvement_ratio < 1
+            for t in run
+        ):
+            reasons.append("context_improvement_below_warn_gates")
     frame_range = (representative.frame, representative.frame + 1)
     evidence: dict[str, Any] = {
         "source_rows": sorted(representative.source_rows),
@@ -1243,6 +1400,12 @@ def _swap_issue(
             else None
         ),
         "encounter_distance_ratio_threshold": motion.encounter_distance_ratio,
+        "approach_distance_ratio_threshold": max(
+            motion.encounter_distance_ratio, motion.approach_distance_ratio
+        ),
+        "lineage_context": next(
+            (t.lineage_context for t in run if t.lineage_context is not None), None
+        ),
         "run_transitions": len(run),
         "run_frame_range": [run[0].frame, run[-1].frame + 1],
         "reasons": reasons,
@@ -1263,9 +1426,11 @@ def _swap_issue(
         explanation = (
             "Identity cannot be determined from coordinates alone at "
             "this encounter: the tracklets pass too close, the swapped "
-            "assignment improves too little to clear the margin gate, or "
-            "history is insufficient to predict. No identity exchange is "
-            "asserted or ruled out."
+            "assignment improves too little to clear the WARN gates, "
+            "history is insufficient to predict at a meet/approach, or "
+            "the pair is in a declared division/fusion context the "
+            "constant-velocity model does not represent. No identity "
+            "exchange is asserted or ruled out."
         )
     return Issue(
         issue_id=(

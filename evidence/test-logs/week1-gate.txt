@@ -1,24 +1,53 @@
-P061-T007 independent week-1 algorithm gate — evidence log
-Spec anchors: PROJECT_BOOK.md 12.1/12.2/12.3; IMPLEMENTATION_PLAN.md T007 + 7.2;
+P061 week-1 gate — evidence log (T013 review fix rerun: P1-1 timestamp reversal)
+Spec anchors: PROJECT_BOOK.md FR-05, 12.1/12.2/12.3; IMPLEMENTATION_PLAN.md T007 + 7.2;
               handoff/SPEC_FREEZE.md A1-A5/A7
+Change under test: TIME.TIMESTAMP_REVERSAL rule; time_gap class (70) split
+  internal_gap 23 / gap_after_division 23 / timestamp_reversal 24
+  (dev reversal 18, holdout reversal 6); generator_version 1.1.0;
+  category total and dev/holdout split unchanged (400/100).
 Thresholds (frozen, not tuned): holdout macro-F1 >= 0.95 (A2);
   holdout clean FPR <= 0.05 fixture-unit (A3); hard invariants exact 100% (A4);
   unobservable-swap abstention 100% (A5); determinism sample report_hash equal (A7)
 Pipeline under test: normalize_table(IDENTITY_COLUMN_MAP) -> run_audit() default config
 Scoring: tests/property/oracle_fixtures.py score_predictions (dev/holdout separate)
-Started (UTC): 2026-12-22T18:54:42Z
-Commit: 7cdc771c6b70ce4d0832874e3f09a2f8cab434e3
-Working tree before run:
-?? evidence/test-logs/
-?? tests/integration/test_audit_e2e.py
-?? tests/integration/test_week1_gate.py
+Started (UTC): 2026-12-22T20:03:28Z
+Commit: ffb30b5426ccaf4b8b5e2420dd45ad9d4ecd1471
+Working tree before run (uncommitted fix work, incl. parallel agent files):
+ M README.md
+ M docs/INPUT_SCHEMA.md
+ M docs/LIMITATIONS.md
+ M docs/RULE_CATALOG.md
+ M evidence/synthetic_manifest.json
+ M evidence/week1-metrics.json
+ M scripts/verify_release.py
+ M src/celllineage/cli.py
+ M src/celllineage/core/normalize.py
+ M src/celllineage/core/report.py
+ M src/celllineage/core/rules_motion.py
+ M src/celllineage/core/rules_structural.py
+ M src/celllineage/io/csv.py
+ M src/celllineage/synthetic/generator.py
+ M src/celllineage/ui/app.py
+ M src/celllineage/ui/lineage_view.py
+ M tests/integration/test_cli.py
+ M tests/integration/test_ui_smoke.py
+ M tests/integration/test_week1_gate.py
+ M tests/property/oracle_fixtures.py
+ M tests/property/test_generator.py
+ M tests/property/test_motion_oracle.py
+ M tests/property/test_structural_oracle.py
+ M tests/unit/test_motion_rules.py
+ M tests/unit/test_normalize.py
+ M tests/unit/test_report.py
+ M tests/unit/test_structural_rules.py
+?? tests/unit/test_verify_release.py
 
 ======================================================================
-[1/4 holdout evaluator (writes evidence/week1-metrics.json)] $ /home/hatch/.local/bin/uv run python tests/integration/test_week1_gate.py --output evidence/week1-metrics.json
+[1/5 holdout evaluator (writes evidence/week1-metrics.json)] $ /home/hatch/.local/bin/uv run python tests/integration/test_week1_gate.py --output evidence/week1-metrics.json
 ----------------------------------------------------------------------
 P061-T007 week-1 gate: PASS
-seed=20261129 fixtures=500 commit=7cdc771c6b70ce4d0832874e3f09a2f8cab434e3 generated_at=2026-12-22T18:55:36.199483+00:00
-manifest payload sha256=4ef56aa8f01d48fa50d19e6bf4879b55603c1c0da494e8880761b94428aa617a
+seed=20261129 fixtures=500 commit=ffb30b5426ccaf4b8b5e2420dd45ad9d4ecd1471 generated_at=2026-12-22T20:03:33.658737+00:00
+manifest payload sha256=e9225323572c483ba6497d6b687e8032bc06f2605789561841d03227e3cb6dc7
 [dev] fixtures=400 macro_f1=1.0000
   duplicate          tp=55 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
   parent_division    tp=71 fp=0 fn=0 P=1.0000 R=1.0000 F1=1.0000
@@ -48,34 +77,67 @@ metrics written to evidence/week1-metrics.json
 [exit code: 0]
 
 ======================================================================
-[2/4 integration tests (week1 gate + audit e2e)] $ /home/hatch/.local/bin/uv run pytest tests/integration -q
+[2/5 integration tests (week1 gate + audit e2e + cli + ui)] $ /home/hatch/.local/bin/uv run pytest tests/integration -q
 ----------------------------------------------------------------------
-....................................                                     [100%]
-36 passed in 47.79s
+........................................................................ [ 88%]
+.........                                                                [100%]
+81 passed in 11.47s
 [exit code: 0]
 
 ======================================================================
-[3/4 full test suite] $ /home/hatch/.local/bin/uv run pytest -q
+[3/5 full test suite] $ /home/hatch/.local/bin/uv run pytest -q
 ----------------------------------------------------------------------
-........................................................................ [ 40%]
-........................................................................ [ 81%]
-................................                                         [100%]
-176 passed in 54.94s
+........................................................................ [ 23%]
+........................................................................ [ 46%]
+........................................................................ [ 69%]
+........................................................................ [ 92%]
+.........................                                                [100%]
+313 passed in 23.28s
 [exit code: 0]
 
 ======================================================================
-[4/4 ruff] $ /home/hatch/.local/bin/uv run ruff check .
+[4/5 ruff] $ /home/hatch/.local/bin/uv run ruff check .
 ----------------------------------------------------------------------
 All checks passed!
 [exit code: 0]
 
 ======================================================================
-Finished (UTC): 2026-12-22T18:57:34Z
+[5/5 mypy] $ /home/hatch/.local/bin/uv run mypy src
+----------------------------------------------------------------------
+Success: no issues found in 19 source files
+[exit code: 0]
+
+======================================================================
+Finished (UTC): 2026-12-22T20:04:12Z
 Metrics file: evidence/week1-metrics.json
-Metrics sha256: e3421937bc21b0d04e21a0ae3dc86ad2346f1f5ca0eacc5ff2bd54d5de499ac1
+Metrics sha256: 9ded2a5f051c83e427513490adf4557635bd5f4bb6f311250b3cfe7683a74bfd
 Working tree after run:
-?? evidence/test-logs/
-?? evidence/week1-metrics.json
-?? tests/integration/test_audit_e2e.py
-?? tests/integration/test_week1_gate.py
+ M README.md
+ M docs/INPUT_SCHEMA.md
+ M docs/LIMITATIONS.md
+ M docs/RULE_CATALOG.md
+ M evidence/synthetic_manifest.json
+ M evidence/week1-metrics.json
+ M scripts/verify_release.py
+ M src/celllineage/cli.py
+ M src/celllineage/core/normalize.py
+ M src/celllineage/core/report.py
+ M src/celllineage/core/rules_motion.py
+ M src/celllineage/core/rules_structural.py
+ M src/celllineage/io/csv.py
+ M src/celllineage/synthetic/generator.py
+ M src/celllineage/ui/app.py
+ M src/celllineage/ui/lineage_view.py
+ M tests/integration/test_cli.py
+ M tests/integration/test_ui_smoke.py
+ M tests/integration/test_week1_gate.py
+ M tests/property/oracle_fixtures.py
+ M tests/property/test_generator.py
+ M tests/property/test_motion_oracle.py
+ M tests/property/test_structural_oracle.py
+ M tests/unit/test_motion_rules.py
+ M tests/unit/test_normalize.py
+ M tests/unit/test_report.py
+ M tests/unit/test_structural_rules.py
+?? tests/unit/test_verify_release.py
 Overall evidence run: PASS

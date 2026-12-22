@@ -10,7 +10,8 @@ child also expects ``STRUCT.INCONSISTENT_PARENT``.
 
 Coverage: every generated fixture is checked (not a sample) -- in
 particular the hard-rule categories ``duplicate``, ``parent_division``
-and ``time_gap`` are covered in full, clean fixtures must produce no
+and ``time_gap`` (gap and timestamp-reversal subtypes) are covered in
+full, clean fixtures must produce no
 structural issue, and swap fixtures must produce no structural issue
 (their expected motion issue belongs to T005 and is filtered out here).
 Comparison is exact on (rule_id, track_ids, frame_range, severity).

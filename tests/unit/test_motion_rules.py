@@ -36,13 +36,26 @@ def _normalized(
     tracks: dict[str, list[tuple[Any, ...]]],
     *,
     timestamps: dict[tuple[str, int], float] | None = None,
+    parents: dict[str, str | list[str]] | None = None,
+    events: dict[tuple[str, int], str] | None = None,
 ) -> Any:
-    """Build a NormalizedSequenceSet from {track_id: [(frame, x, y[, z]), ...]}."""
+    """Build a NormalizedSequenceSet from {track_id: [(frame, x, y[, z]), ...]}.
+
+    ``parents`` maps a track to its declared parent, or to a list of
+    declared parents cycled across its rows (the multi-parent / fusion
+    declaration).  ``events`` maps ``(track_id, frame)`` to an event.
+    """
     rows: list[dict[str, Any]] = []
     has_z = any(len(point) > 3 for points in tracks.values() for point in points)
     for track_id, points in tracks.items():
-        for point in points:
+        declared = (parents or {}).get(track_id)
+        for index, point in enumerate(points):
             frame, x, y = point[0], point[1], point[2]
+            parent = (
+                declared[index % len(declared)]
+                if isinstance(declared, list)
+                else declared
+            )
             row: dict[str, Any] = {
                 "frame": frame,
                 "track_id": track_id,
@@ -50,6 +63,8 @@ def _normalized(
                 "y": y,
                 "z": point[3] if len(point) > 3 else None,
                 "timestamp": (timestamps or {}).get((track_id, frame)),
+                "parent_track_id": parent,
+                "event": (events or {}).get((track_id, frame)),
             }
             rows.append(row)
     column_map = ColumnMap(
@@ -59,6 +74,8 @@ def _normalized(
         y="y",
         z="z" if has_z else None,
         timestamp="timestamp" if timestamps else None,
+        parent_track_id="parent_track_id" if parents else None,
+        event="event" if events else None,
     )
     return normalize_table(rows, column_map)
 
@@ -86,9 +103,13 @@ def _issues(
     motion_config: MotionConfig | None = None,
     *,
     timestamps: dict[tuple[str, int], float] | None = None,
+    parents: dict[str, str | list[str]] | None = None,
+    events: dict[tuple[str, int], str] | None = None,
 ) -> list[Issue]:
     return run_motion_rules(
-        _normalized(tracks, timestamps=timestamps), config, motion_config
+        _normalized(tracks, timestamps=timestamps, parents=parents, events=events),
+        config,
+        motion_config,
     )
 
 
@@ -362,6 +383,134 @@ def test_distant_pair_with_insufficient_history_is_silent() -> None:
     assert _by_rule(_issues(tracks), RULE_PAIRWISE_ID_SWAP_CANDIDATE) == []
 
 
+def test_review_repro_distant_parallel_insufficient_history_no_candidate() -> None:
+    # T013 review P1-2 repro (1): two tracks 100 units apart, both starting
+    # at frame 0 (insufficient history at the first transition), moving in
+    # parallel.  No encounter/approach, so no identity candidate exists to
+    # abstain on: no swap issue (the scoped silence documented in
+    # README/LIMITATIONS), only per-tracklet UNASSESSED.
+    tracks = {
+        "10": _linear(range(10), (0.0, 0.0), (2.0, 0.0), noise=False),
+        "11": _linear(range(10), (0.0, 100.0), (2.0, 0.0), noise=False),
+    }
+    issues = _issues(tracks)
+    assert _by_rule(issues, RULE_PAIRWISE_ID_SWAP_CANDIDATE) == []
+    assert {issue.severity for issue in issues} == {Severity.UNASSESSED}
+
+
+def test_insufficient_history_approach_abstains_beyond_close_gate() -> None:
+    # Section 9.4 / FR-09: insufficient observations at a meet/approach
+    # abstain even outside the 0.35 close-encounter gate.  Here the late
+    # track starts 1.2 units away with mean step 2.0 (distance ratio 0.6,
+    # within one mean step), so identity cannot be predicted or resolved.
+    tracks = {
+        "10": _linear(range(6), (0.0, 0.0), (2.0, 0.0), noise=False),
+        "11": _linear(range(4, 10), (8.0, 1.2), (2.0, 0.0), noise=False),
+    }
+    swaps = _by_rule(_issues(tracks), RULE_PAIRWISE_ID_SWAP_CANDIDATE)
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.UNDETERMINED
+    assert "insufficient_history" in swaps[0].evidence["reasons"]
+    assert "insufficient_history_approach" in swaps[0].evidence["reasons"]
+    assert swaps[0].evidence["distance_ratio"] == pytest.approx(0.6)
+    assert swaps[0].evidence["approach_distance_ratio_threshold"] == 1.0
+
+
+def _division_sibling_crossing() -> dict[str, list[tuple[Any, ...]]]:
+    """Parent 1 (frames 0-4), children 2/3 (frames 5-14) crossing.
+
+    The children cross between frames 10 and 11 with minimum distance
+    ratio 1/sqrt(5) ~= 0.45 -- outside the 0.35 close-encounter gate, and
+    their constant-velocity same-assignment cost is exact (no swap
+    improvement), so only the division context can abstain.
+    """
+    return {
+        "1": _linear(range(5), (10.0, 5.5), (2.0, 0.0), noise=False),
+        "2": [(f, 10.0 + 2.0 * (f - 5), float(f - 5)) for f in range(5, 15)],
+        "3": [(f, 10.0 + 2.0 * (f - 5), 11.0 - (f - 5)) for f in range(5, 15)],
+    }
+
+
+def test_review_repro_division_siblings_crossing_abstains() -> None:
+    # T013 review P1-2 repro (2): division_complete parent 0-4, two child
+    # tracks 5-14 crossing at distance ratio ~= 0.45.  Previously this
+    # produced neither WARN nor UNDETERMINED; section 9.4 requires
+    # abstention because the division event is not modelled.
+    issues = _issues(
+        _division_sibling_crossing(),
+        parents={"2": "1", "3": "1"},
+        events={("1", 4): "division_complete"},
+    )
+    swaps = _by_rule(issues, RULE_PAIRWISE_ID_SWAP_CANDIDATE)
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.UNDETERMINED
+    assert swaps[0].track_ids == ("2", "3")
+    assert "division_or_fusion_context" in swaps[0].evidence["reasons"]
+    assert swaps[0].evidence["lineage_context"] == "siblings"
+    assert swaps[0].evidence["distance_ratio"] == pytest.approx(0.447, abs=0.01)
+    # Control: identical geometry without the declared parentage is a
+    # clean crossing above the close gate and stays silent -- the
+    # abstention comes from the division context, not the geometry alone.
+    control = _division_sibling_crossing()
+    del control["1"]
+    assert _by_rule(_issues(control), RULE_PAIRWISE_ID_SWAP_CANDIDATE) == []
+
+
+def test_parent_child_coexisting_encounter_abstains() -> None:
+    # Parent track kept alive alongside its child (adjacent-frame
+    # coexistence), crossing at distance ratio ~= 0.45.
+    tracks = {
+        "1": [(f, 10.0 + 2.0 * f, float(f)) for f in range(15)],
+        "2": [(f, 10.0 + 2.0 * f, 21.0 - f) for f in range(5, 15)],
+    }
+    swaps = _by_rule(
+        _issues(tracks, parents={"2": "1"}), RULE_PAIRWISE_ID_SWAP_CANDIDATE
+    )
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.UNDETERMINED
+    assert swaps[0].track_ids == ("1", "2")
+    assert swaps[0].evidence["lineage_context"] == "parent_child"
+    assert "division_or_fusion_context" in swaps[0].evidence["reasons"]
+
+
+def test_fusion_co_parents_encounter_abstains() -> None:
+    # Tracks 1/2 are the two declared parents of multi-parent child 3
+    # (unsupported fusion); their own encounter at ratio ~= 0.45 abstains.
+    tracks = {
+        "1": [(f, 10.0 + 2.0 * f, float(f)) for f in range(15)],
+        "2": [(f, 10.0 + 2.0 * f, 21.0 - f) for f in range(15)],
+        "3": _linear(range(5, 15), (0.0, 200.0), (2.0, 0.0), noise=False),
+    }
+    swaps = _by_rule(
+        _issues(tracks, parents={"3": ["1", "2"]}),
+        RULE_PAIRWISE_ID_SWAP_CANDIDATE,
+    )
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.UNDETERMINED
+    assert swaps[0].track_ids == ("1", "2")
+    assert swaps[0].evidence["lineage_context"] == "fusion_co_parents"
+
+
+def test_division_context_any_improvement_below_warn_gates_abstains() -> None:
+    # Siblings far apart (distance ratio > 5) whose swapped assignment
+    # improves with ratio ~= 0.68 -- above the 0.5 WARN/ambiguous ratio
+    # gate, so an unrelated pair stays silent (control below), but in a
+    # division context any improvement abstains.
+    tracks: dict[str, list[tuple[Any, ...]]] = {
+        "2": [(0, 0.0, 0.0), (1, 10.0, 0.0), (2, 10.5, 2.0)],
+        "3": [(0, 30.0, 10.0), (1, 20.0, 10.0), (2, 19.5, 8.0)],
+    }
+    swaps = _by_rule(
+        _issues(tracks, parents={"2": "1", "3": "1"}),
+        RULE_PAIRWISE_ID_SWAP_CANDIDATE,
+    )
+    assert len(swaps) == 1
+    assert swaps[0].severity is Severity.UNDETERMINED
+    assert "context_improvement_below_warn_gates" in swaps[0].evidence["reasons"]
+    assert 0.5 < swaps[0].evidence["improvement_ratio"] < 1.0
+    assert _by_rule(_issues(tracks), RULE_PAIRWISE_ID_SWAP_CANDIDATE) == []
+
+
 def test_swap_candidates_can_be_disabled() -> None:
     issues = _issues(
         _pair((3.0, 2.5), (3.0, -2.5), swap_frame=8),
@@ -422,6 +571,7 @@ def _brute_force_swap_issues(
     tracks: dict[str, list[tuple[Any, ...]]],
     config: AuditConfig | None = None,
     motion_config: MotionConfig | None = None,
+    parents: dict[str, str | list[str]] | None = None,
 ) -> list[tuple[Any, ...]]:
     config = config or AuditConfig()
     motion = motion_config or MotionConfig()
@@ -445,12 +595,35 @@ def _brute_force_swap_issues(
     def dist2(a: tuple[float, ...], b: tuple[float, ...]) -> float:
         return sum((x - y) ** 2 for x, y in zip(a, b, strict=True))
 
-    # transition: (frame, distance_ratio, same_cost, swap_cost, insufficient)
+    # Declared division/fusion context, same definition as production:
+    # parent_child > siblings > fusion_co_parents.
+    parents_of: dict[str, set[str]] = {}
+    for tid in tracks:
+        declared = (parents or {}).get(tid)
+        parents_of[tid] = (
+            set(declared) if isinstance(declared, list) else ({declared} if declared else set())
+        )
+
+    def lineage_context(tid_a: str, tid_b: str) -> str | None:
+        if tid_a in parents_of[tid_b] or tid_b in parents_of[tid_a]:
+            return "parent_child"
+        if parents_of[tid_a] & parents_of[tid_b]:
+            return "siblings"
+        if any(
+            len(declared) >= 2 and tid_a in declared and tid_b in declared
+            for declared in parents_of.values()
+        ):
+            return "fusion_co_parents"
+        return None
+
+    # transition: (frame, distance_ratio, same_cost, swap_cost, insufficient,
+    #              lineage_context)
     transitions_by_pair: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
     all_same: list[float] = []
     track_ids = sorted(tracks, key=lambda tid: (int(tid), tid))
     for i, tid_a in enumerate(track_ids):
         for tid_b in track_ids[i + 1 :]:
+            context = lineage_context(tid_a, tid_b)
             dimensions = 3 if dims[tid_a] == 3 and dims[tid_b] == 3 else 2
             transitions: list[tuple[Any, ...]] = []
             for frame in sorted(set(by_frame[tid_a]) & set(by_frame[tid_b])):
@@ -471,13 +644,13 @@ def _brute_force_swap_issues(
                     ratio = 0.0 if min_distance == 0 else math.inf
                 pos_a, pos_b = index_of[tid_a][frame], index_of[tid_b][frame]
                 if pos_a == 0 or pos_b == 0:
-                    transitions.append((frame, ratio, None, None, True))
+                    transitions.append((frame, ratio, None, None, True, context))
                     continue
                 a_prev = tracks[tid_a][pos_a - 1]
                 b_prev = tracks[tid_b][pos_b - 1]
                 dt_hist_a, dt_hist_b = frame - a_prev[0], frame - b_prev[0]
                 if dt_hist_a <= 0 or dt_hist_b <= 0:
-                    transitions.append((frame, ratio, None, None, True))
+                    transitions.append((frame, ratio, None, None, True, context))
                     continue
 
                 def predict(
@@ -502,7 +675,7 @@ def _brute_force_swap_issues(
                 swap = dist2(pred_a, pos(b_next, dimensions)) + dist2(
                     pred_b, pos(a_next, dimensions)
                 )
-                transitions.append((frame, ratio, same, swap, False))
+                transitions.append((frame, ratio, same, swap, False, context))
                 all_same.append(same)
             if transitions:
                 transitions_by_pair[(tid_a, tid_b)] = transitions
@@ -518,7 +691,7 @@ def _brute_force_swap_issues(
     margin_threshold = max(config.swap_min_margin, noise_floor)
 
     def classify(t: tuple[Any, ...]) -> str | None:
-        _frame, ratio, same, swap, _insufficient = t
+        _frame, ratio, same, swap, insufficient, context = t
         margin = None if same is None else same - swap
         improvement = None if same is None or same <= 0 else swap / same
         if (
@@ -528,11 +701,31 @@ def _brute_force_swap_issues(
             and margin >= margin_threshold
         ):
             return "warn"
-        if ratio <= motion.encounter_distance_ratio or (
-            margin is not None
-            and improvement is not None
-            and margin > 0
-            and improvement <= config.swap_improvement_ratio
+        approach_gate = max(
+            motion.encounter_distance_ratio, motion.approach_distance_ratio
+        )
+        approach = ratio <= approach_gate
+        if (
+            ratio <= motion.encounter_distance_ratio
+            or (
+                margin is not None
+                and improvement is not None
+                and margin > 0
+                and improvement <= config.swap_improvement_ratio
+            )
+            or (insufficient and approach)
+            or (
+                context is not None
+                and (
+                    approach
+                    or (
+                        margin is not None
+                        and improvement is not None
+                        and margin > 0
+                        and improvement < 1
+                    )
+                )
+            )
         ):
             return "undetermined"
         return None
@@ -560,15 +753,25 @@ def _brute_force_swap_issues(
                 representative = max(evaluated, key=lambda t: t[2] - t[3])
             else:
                 representative = min(run, key=lambda t: t[1])
-            frame, ratio, same, swap, _insufficient = representative
+            frame, ratio, same, swap, _insufficient, _context = representative
             reasons: list[str] = []
             if kind == "warn":
                 reasons.append("swapped_assignment_more_consistent")
             else:
+                approach_gate = max(
+                    motion.encounter_distance_ratio, motion.approach_distance_ratio
+                )
                 if any(t[4] for t in run):
                     reasons.append("insufficient_history")
+                if any(
+                    t[4] and motion.encounter_distance_ratio < t[1] <= approach_gate
+                    for t in run
+                ):
+                    reasons.append("insufficient_history_approach")
                 if any(t[1] <= motion.encounter_distance_ratio for t in run):
                     reasons.append("close_encounter")
+                if any(t[5] is not None for t in run):
+                    reasons.append("division_or_fusion_context")
                 if any(
                     t[2] is not None
                     and t[2] - t[3] > 0
@@ -577,6 +780,15 @@ def _brute_force_swap_issues(
                     for t in run
                 ):
                     reasons.append("ambiguous_improvement_below_margin_gate")
+                elif any(
+                    t[5] is not None
+                    and t[2] is not None
+                    and t[2] - t[3] > 0
+                    and t[2] > 0
+                    and t[3] / t[2] < 1
+                    for t in run
+                ):
+                    reasons.append("context_improvement_below_warn_gates")
             expected.append(
                 (
                     tid_a,
@@ -591,6 +803,7 @@ def _brute_force_swap_issues(
                     len(run),
                     (run[0][0], run[-1][0] + 1),
                     ratio if math.isfinite(ratio) else None,
+                    next((t[5] for t in run if t[5] is not None), None),
                 )
             )
     return sorted(expected)
@@ -611,6 +824,7 @@ def _actual_swap_issues(issues: list[Issue]) -> list[tuple[Any, ...]]:
             issue.evidence["run_transitions"],
             tuple(issue.evidence["run_frame_range"]),
             issue.evidence["distance_ratio"],
+            issue.evidence["lineage_context"],
         )
         for issue in _by_rule(issues, RULE_PAIRWISE_ID_SWAP_CANDIDATE)
     )
@@ -719,3 +933,15 @@ def test_parallel_lane_swap_far_apart_is_not_pruned() -> None:
     assert swaps[0].frame_range == (9, 10)
     assert swaps[0].evidence["distance_at_next_frame"] == pytest.approx(50.0)
     assert _actual_swap_issues(_issues(tracks)) == _brute_force_swap_issues(tracks)
+
+
+def test_pruned_swap_check_matches_brute_force_division_context() -> None:
+    # Division/fusion-context and insufficient-history-approach abstentions
+    # must survive candidate pruning exactly (approach radius included).
+    tracks = _division_sibling_crossing()
+    tracks["20"] = _linear(range(6), (0.0, 100.0), (2.0, 0.0), noise=False)
+    tracks["21"] = _linear(range(4, 10), (8.0, 101.2), (2.0, 0.0), noise=False)
+    parents: dict[str, str | list[str]] = {"2": "1", "3": "1"}
+    assert _actual_swap_issues(_issues(tracks, parents=parents)) == (
+        _brute_force_swap_issues(tracks, parents=parents)
+    )
