@@ -1,8 +1,8 @@
 {
   "project": "celllineage",
   "version": "0.1.0",
-  "commit": "4fa1dbcc8a6fb6dfe00530da46b79688448f726e",
-  "working_tree_dirty": true,
+  "commit": "0d74067038174e3611d6a42eaeeaa05946e01c17",
+  "working_tree_dirty": false,
   "file_count": 60,
   "zip": {
     "path": "release/celllineage-0.1.0-source.zip",
