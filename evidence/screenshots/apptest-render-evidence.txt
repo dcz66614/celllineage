@@ -1,0 +1,140 @@
+2026-12-22 19:45:19.864 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+AppTest target: /home/hatch/workspace/p061-establishment/P061-celllineage/src/celllineage/ui/app.py
+initial run exceptions: []
+initial title: ['CellLineage -- cell-tracking output audit']
+after load_demo exceptions: []
+after run_audit exceptions: []
+
+== Overview KPIs (demo total) ==
+  Detections: 304
+  Tracklets: 20
+  Lineage components: 18
+  ERROR: 3
+  WARN: 3
+  UNDETERMINED + UNASSESSED: 1
+dataframes rendered: 5
+  dataframe[0]: shape=(20, 12) columns=['sequence_id', 'frame', 'track_id', 'x', 'y', 'z', 'timestamp', 'parent_track_id', 'event', 'confidence', 'area', 'mean_intensity']
+  dataframe[1]: shape=(3, 7) columns=['category', 'total', 'ERROR', 'WARN', 'UNDETERMINED', 'UNASSESSED', 'INFO']
+  dataframe[2]: shape=(7, 7) columns=['severity', 'rule_id', 'sequence_id', 'track_ids', 'frame_range', 'summary', 'issue_id']
+  dataframe[3]: shape=(17, 10) columns=['frame', 'x', 'y', 'z', 'delta_frames', 'speed_per_frame', 'acceleration_per_frame2', 'area', 'mean_intensity', 'source_row']
+  dataframe[4]: shape=(4, 2) columns=['evidence', 'value']
+download buttons: ['Download report.json', 'Download issues.csv', 'Download report.html']
+
+== Issue selector options ==
+  ERROR · STRUCT.DUPLICATE_NODE · DEMO-duplicate · tracks 10 · frames 3-3
+  ERROR · STRUCT.DUPLICATE_TRACK_FRAME · DEMO-duplicate · tracks 10 · frames 3-3
+  ERROR · VALIDATION.DUPLICATE_NODE_KEY · DEMO-duplicate · tracks 10 · frames 3-3
+  WARN · MOTION.OUTLIER · DEMO-observable-swap · tracks 10 · frames 7-10
+  WARN · MOTION.OUTLIER · DEMO-observable-swap · tracks 11 · frames 7-10
+  WARN · MOTION.PAIRWISE_ID_SWAP_CANDIDATE · DEMO-observable-swap · tracks 10, 11 · frames 8-9
+  UNDETERMINED · MOTION.PAIRWISE_ID_SWAP_CANDIDATE · DEMO-unobservable-swap · tracks 10, 11 · frames 5-6
+
+== Selected ERROR issue ==
+  label: ERROR · STRUCT.DUPLICATE_NODE · DEMO-duplicate · tracks 10 · frames 3-3
+  exceptions: []
+  lineage_sequence: DEMO-duplicate
+  inspector_sequence: DEMO-duplicate
+  rendered text elements:
+    **File:** synthetic-demo (generated locally) · **Bytes:** 77005 · **Rows:** 304 · **SHA-256:** `c0b193871ffddf8de1e953766cc87918463a3fc328ca9d02cdbaee2d24129aad`  
+    Synthetic demo sequences: DEMO-duplicate (SYN-0001, exact_duplicate); DEMO-observable-swap (SYN-0006, crossing_turn); DEMO-unobservable-swap (SYN-0008, co_moving_tiny_offset); DEMO-clean-division (SYN-0007, normal_division)
+    **Division semantics:** the child-count rule only fires on an explicit event declaration. `division_complete` on a parent requires exactly two child tracklets; `division_partial` allows one or two; with no declaration, a single child is not an error. Gap warnings likewise follow `max_gap_frames` above and are ERROR only under strict continuity.
+    **Track 10** -- frames 0-15, parent: none declared, speed in px/frame.
+    **Rule:** `STRUCT.DUPLICATE_NODE`  
+    **Issue ID:** `DEMO-duplicate:STRUCT.DUPLICATE_NODE:10:3-3`  
+    **Sequence:** DEMO-duplicate · **Tracks:** 10 · **Frames:** 3-3
+    **Explanation:** Node key (sequence_id='DEMO-duplicate', frame=3, track_id='10') appears 2 times; exactly one detection per node key is allowed.
+    **Evidence (observed values and thresholds)**
+    **Limitations**
+    - The audit cannot tell which of the duplicate rows is correct; no row was dropped or merged.
+    A deterministic quality gate for exported trajectory tables: hard structural invariants, motion outliers and pairwise ID-swap candidates with minimal evidence. It does not re-segment, re-track or edit trajectories, and a smooth identity exchange with no coordinate signature stays UNDETERMINED rather than being guessed. Validation data is synthetic only.
+    Mapping is guessed from known header aliases (including the TrackMate spots-in-tracks columns) and must be confirmed here. Parent links are never guessed from proximity: leave parent_track_id unmapped if the export has no parent column.
+    4 sequence(s), 7 issue(s) total. UNDETERMINED means the evidence cannot decide the question from coordinates and IDs alone; UNASSESSED means a rule lacked the samples it needs. Neither is a pass.
+    Showing 7 of 7 issue(s).
+    Each lane is one tracklet spanning its observed frames; arrows are declared parent -> child edges. Red = ERROR, orange = WARN, grey = UNDETERMINED/UNASSESSED (abstention, not a pass). A dotted stub means the declared parent is absent from the table. Colour is audit status only, not a biological conclusion.
+    Colour distinguishes tracklets only. Stars mark the selected issue's frame range on its tracks.
+    This audit only reports evidence for manual review; it never edits, reconnects or renames trajectories.
+    Deterministic celllineage.report/1 exports with minimal evidence witnesses; the raw input table is not copied into the report.
+    One click loads four synthetic sequences: a duplicate-node ERROR, an observable ID-swap WARN candidate, an unobservable swap that must stay UNDETERMINED, and a clean division.
+    Local and offline: the table is processed in this process only, the original file is never modified, and telemetry is off.
+    ERROR -- a hard invariant is violated; the evidence below is decisive.
+
+== Selected WARN issue ==
+  label: WARN · MOTION.OUTLIER · DEMO-observable-swap · tracks 10 · frames 7-10
+  exceptions: []
+  lineage_sequence: DEMO-observable-swap
+  inspector_sequence: DEMO-observable-swap
+  rendered text elements:
+    **File:** synthetic-demo (generated locally) · **Bytes:** 77005 · **Rows:** 304 · **SHA-256:** `c0b193871ffddf8de1e953766cc87918463a3fc328ca9d02cdbaee2d24129aad`  
+    Synthetic demo sequences: DEMO-duplicate (SYN-0001, exact_duplicate); DEMO-observable-swap (SYN-0006, crossing_turn); DEMO-unobservable-swap (SYN-0008, co_moving_tiny_offset); DEMO-clean-division (SYN-0007, normal_division)
+    **Division semantics:** the child-count rule only fires on an explicit event declaration. `division_complete` on a parent requires exactly two child tracklets; `division_partial` allows one or two; with no declaration, a single child is not an error. Gap warnings likewise follow `max_gap_frames` above and are ERROR only under strict continuity.
+    **Track 10** -- frames 1-16, parent: none declared, speed in px/frame.
+    **Rule:** `MOTION.OUTLIER`  
+    **Issue ID:** `DEMO-observable-swap:MOTION.OUTLIER:10:7-10`  
+    **Sequence:** DEMO-observable-swap · **Tracks:** 10 · **Frames:** 7-10
+    **Explanation:** Speed and/or acceleration deviates materially from this tracklet's own median (robust median/MAD score), or exceeds the user-configured absolute speed limit. This is a motion-consistency warning, not evidence of a biological event.
+    **Evidence (observed values and thresholds)**
+    **Limitations**
+    - Coordinate-only assessment: no appearance, intensity, area or ground-truth information is used.
+    - The robust score is relative to this tracklet's own median/MAD; a uniformly fast tracklet is not flagged unless the user configures an absolute speed limit.
+    - A genuine rapid movement, a segmentation jump and an identity error can produce the same signature.
+    A deterministic quality gate for exported trajectory tables: hard structural invariants, motion outliers and pairwise ID-swap candidates with minimal evidence. It does not re-segment, re-track or edit trajectories, and a smooth identity exchange with no coordinate signature stays UNDETERMINED rather than being guessed. Validation data is synthetic only.
+    Mapping is guessed from known header aliases (including the TrackMate spots-in-tracks columns) and must be confirmed here. Parent links are never guessed from proximity: leave parent_track_id unmapped if the export has no parent column.
+    4 sequence(s), 7 issue(s) total. UNDETERMINED means the evidence cannot decide the question from coordinates and IDs alone; UNASSESSED means a rule lacked the samples it needs. Neither is a pass.
+    Showing 7 of 7 issue(s).
+    Each lane is one tracklet spanning its observed frames; arrows are declared parent -> child edges. Red = ERROR, orange = WARN, grey = UNDETERMINED/UNASSESSED (abstention, not a pass). A dotted stub means the declared parent is absent from the table. Colour is audit status only, not a biological conclusion.
+    Colour distinguishes tracklets only. Stars mark the selected issue's frame range on its tracks.
+    This audit only reports evidence for manual review; it never edits, reconnects or renames trajectories.
+    Deterministic celllineage.report/1 exports with minimal evidence witnesses; the raw input table is not copied into the report.
+    One click loads four synthetic sequences: a duplicate-node ERROR, an observable ID-swap WARN candidate, an unobservable swap that must stay UNDETERMINED, and a clean division.
+    Local and offline: the table is processed in this process only, the original file is never modified, and telemetry is off.
+    WARN -- a risk flag under the stated assumptions; review manually.
+
+== Selected UNDETERMINED issue ==
+  label: UNDETERMINED · MOTION.PAIRWISE_ID_SWAP_CANDIDATE · DEMO-unobservable-swap · tracks 10, 11 · frames 5-6
+  exceptions: []
+  lineage_sequence: DEMO-unobservable-swap
+  inspector_sequence: DEMO-unobservable-swap
+  rendered text elements:
+    **File:** synthetic-demo (generated locally) · **Bytes:** 77005 · **Rows:** 304 · **SHA-256:** `c0b193871ffddf8de1e953766cc87918463a3fc328ca9d02cdbaee2d24129aad`  
+    Synthetic demo sequences: DEMO-duplicate (SYN-0001, exact_duplicate); DEMO-observable-swap (SYN-0006, crossing_turn); DEMO-unobservable-swap (SYN-0008, co_moving_tiny_offset); DEMO-clean-division (SYN-0007, normal_division)
+    **Division semantics:** the child-count rule only fires on an explicit event declaration. `division_complete` on a parent requires exactly two child tracklets; `division_partial` allows one or two; with no declaration, a single child is not an error. Gap warnings likewise follow `max_gap_frames` above and are ERROR only under strict continuity.
+    **Track 10** -- frames 2-17, parent: none declared, speed in px/frame.
+    **Rule:** `MOTION.PAIRWISE_ID_SWAP_CANDIDATE`  
+    **Issue ID:** `DEMO-unobservable-swap:MOTION.PAIRWISE_ID_SWAP_CANDIDATE:10-11:6`  
+    **Sequence:** DEMO-unobservable-swap · **Tracks:** 10, 11 · **Frames:** 5-6
+    **Explanation:** Identity cannot be determined from coordinates alone at this encounter: the tracklets pass too close, the swapped assignment improves too little to clear the margin gate, or history is insufficient to predict. No identity exchange is asserted or ruled out.
+    **Assignment cost contrast (constant-velocity model)**
+    **Evidence (observed values and thresholds)**
+    **Limitations**
+    - Coordinate-only assessment: no appearance, intensity, area or ground-truth information is used.
+    - Constant-velocity prediction only; division, fusion, occlusion and genuine sharp turns are not modelled.
+    - A smooth identity exchange with no coordinate signature is unidentifiable and must remain UNDETERMINED (section 9.4).
+    UNDETERMINED -- abstention: coordinates and IDs alone cannot decide this case. It is not a pass and not a finding.
+    A deterministic quality gate for exported trajectory tables: hard structural invariants, motion outliers and pairwise ID-swap candidates with minimal evidence. It does not re-segment, re-track or edit trajectories, and a smooth identity exchange with no coordinate signature stays UNDETERMINED rather than being guessed. Validation data is synthetic only.
+    Mapping is guessed from known header aliases (including the TrackMate spots-in-tracks columns) and must be confirmed here. Parent links are never guessed from proximity: leave parent_track_id unmapped if the export has no parent column.
+    4 sequence(s), 7 issue(s) total. UNDETERMINED means the evidence cannot decide the question from coordinates and IDs alone; UNASSESSED means a rule lacked the samples it needs. Neither is a pass.
+    Showing 7 of 7 issue(s).
+    Each lane is one tracklet spanning its observed frames; arrows are declared parent -> child edges. Red = ERROR, orange = WARN, grey = UNDETERMINED/UNASSESSED (abstention, not a pass). A dotted stub means the declared parent is absent from the table. Colour is audit status only, not a biological conclusion.
+    Colour distinguishes tracklets only. Stars mark the selected issue's frame range on its tracks.
+    A lower swapped-assignment cost only means that assignment fits constant-velocity motion better for this transition. It does not prove the identities were exchanged; appearance or ground-truth information would be needed for that, and this audit has neither.
+    This audit only reports evidence for manual review; it never edits, reconnects or renames trajectories.
+    Deterministic celllineage.report/1 exports with minimal evidence witnesses; the raw input table is not copied into the report.
+    One click loads four synthetic sequences: a duplicate-node ERROR, an observable ID-swap WARN candidate, an unobservable swap that must stay UNDETERMINED, and a clean division.
+    Local and offline: the table is processed in this process only, the original file is never modified, and telemetry is off.
+
+AppTest flow complete: demo -> audit -> KPIs -> issue selection (ERROR/WARN/UNDETERMINED) -> 3 export download buttons present.
+
+== Streamlit server smoke (headless, 127.0.0.1) ==
+Screenshot means check (2026-12-22): playwright NOT installed; kaleido NOT installed; chromium/chromium-browser/google-chrome/firefox NOT found. No PNG screenshots claimed; AppTest evidence above instead.
+streamlit launcher PID: 20060
+GET http://127.0.0.1:8765/_stcore/health -> ok [200]
+GET http://127.0.0.1:8765/ -> HTTP 200
+2026-12-22 19:45:26.179 Uvicorn server started on 127.0.0.1:8765
+
+  You can now view your Streamlit app in your browser.
+
+  URL: http://127.0.0.1:8765
+
+server stopped (PID 20060)
+after stop GET / -> HTTP 000
+after stop: connection refused (expected)

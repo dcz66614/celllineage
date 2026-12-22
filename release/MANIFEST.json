@@ -1,0 +1,316 @@
+{
+  "project": "celllineage",
+  "version": "0.1.0",
+  "commit": "03025d180cec60b1ac2b572885f6772a85f1f1d2",
+  "working_tree_dirty": true,
+  "file_count": 60,
+  "zip": {
+    "path": "release/celllineage-0.1.0-source.zip",
+    "bytes": 240114,
+    "sha256": "780ed902ef554dd1538291f6a48742675788ac15e9a58245bf2f80ad2957b45f",
+    "entry_prefix": "celllineage-0.1.0/",
+    "entry_timestamps": "1980-01-01T00:00:00 (normalized)"
+  },
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 96,
+      "sha256": "b85977eb4a91f221ed99aa73d0cad3edc6ef10dc6fe282dfad223522b053b5a9"
+    },
+    {
+      "path": ".streamlit/config.toml",
+      "bytes": 445,
+      "sha256": "24dcbf1302798d9717521ee35c96f327641c2b7f21773439a50a6b162d4c76b0"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1067,
+      "sha256": "550f57caa301cadf05ccebb3ccce38186624f10228d92e0715cf7a454f69f867"
+    },
+    {
+      "path": "README.md",
+      "bytes": 14138,
+      "sha256": "e19c4023981f6041dd8a6b5088c14fbc6cb73f1933b9e04ca9e761ef96f0b95f"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "bytes": 9143,
+      "sha256": "1294d6f8f018dd4da17fc4401729b0fa83ed01d6fcafa7c06700b0f9aa27a705"
+    },
+    {
+      "path": "docs/COMPETITOR_BOUNDARY.md",
+      "bytes": 6886,
+      "sha256": "f279dcb9163fb115c5f385caf4d1809bc7fe60d4b47e85a850d5015ed8081848"
+    },
+    {
+      "path": "docs/INPUT_SCHEMA.md",
+      "bytes": 4699,
+      "sha256": "b5ff96e2ee009334917970c04f614b1617c8cedeeb9b627a7fd81d85d89c6733"
+    },
+    {
+      "path": "docs/LIMITATIONS.md",
+      "bytes": 10059,
+      "sha256": "485c8d98323f806c0238d7271817e182d6a69d6e8b21d1869990743d390045c9"
+    },
+    {
+      "path": "docs/RULE_CATALOG.md",
+      "bytes": 13639,
+      "sha256": "d668d21bcb7c104929741f9833726ca959754bb41f2e8b28e81b6fce0f562921"
+    },
+    {
+      "path": "evidence/environment.txt",
+      "bytes": 1040,
+      "sha256": "02ec29f03d49e50da58f32b9262c10c716d891a312cff0994ca2ad9deb5461c2"
+    },
+    {
+      "path": "evidence/performance/benchmark-10k.json",
+      "bytes": 9551,
+      "sha256": "caa0bb653dda071512eda294879b16d4c97c43780abb9ec5dfd98be729e5dea0"
+    },
+    {
+      "path": "evidence/performance/benchmark-10k.txt",
+      "bytes": 7484,
+      "sha256": "15348a65d082f30e90da8d2f72bc1b44ca014fbbd2bd3643ce9e850a09760e54"
+    },
+    {
+      "path": "evidence/screenshots/apptest-render-evidence.txt",
+      "bytes": 14179,
+      "sha256": "34f96ef9e7ce333c81f4a11e497e85b6e236734d2ff08802d955e5e314568ef7"
+    },
+    {
+      "path": "evidence/synthetic_manifest.json",
+      "bytes": 10145,
+      "sha256": "89d9f918f4b66f51e1ea28b70c5362087ff5a43510519c89fd9d058ce6fb6d6e"
+    },
+    {
+      "path": "evidence/test-logs/full-suite.txt",
+      "bytes": 770,
+      "sha256": "4a6c1dc6f4d78ac1e63494bc4a6271a0f85eb16fd9381821e5f08fdd92cb0baa"
+    },
+    {
+      "path": "evidence/test-logs/week1-gate.txt",
+      "bytes": 4461,
+      "sha256": "c2ce2e11231b75cc384be3393a0d5173746cfb9ffd7adc1ad039633065af8721"
+    },
+    {
+      "path": "evidence/week1-metrics.json",
+      "bytes": 6995,
+      "sha256": "e3421937bc21b0d04e21a0ae3dc86ad2346f1f5ca0eacc5ff2bd54d5de499ac1"
+    },
+    {
+      "path": "presets/trackmate_csv.json",
+      "bytes": 198,
+      "sha256": "7560529f222fa7e8dab7f35217463949a438dbe1cfa23ef3f380f2a32be6ca18"
+    },
+    {
+      "path": "pyproject.toml",
+      "bytes": 931,
+      "sha256": "be7f70800137e564176461ad069676ba9bbaeb29b71b15264c7a1133b2c2b9b2"
+    },
+    {
+      "path": "scripts/benchmark_audit.py",
+      "bytes": 19534,
+      "sha256": "09547856904d53d2db9999fcaa314ce448d0cd6c111f328197e2e79919d51cb0"
+    },
+    {
+      "path": "scripts/build_release.py",
+      "bytes": 7049,
+      "sha256": "d53996bff98934edf88c53931b991ce3dfbfeedfa9908e390d0bd052a8d72923"
+    },
+    {
+      "path": "scripts/verify_release.py",
+      "bytes": 16717,
+      "sha256": "38901dd78018874b416cf03947448961173920bef23cad343e9a75e2eaf4fc42"
+    },
+    {
+      "path": "src/celllineage/__init__.py",
+      "bytes": 129,
+      "sha256": "645e453ad90a2bb33eb415cb2212d2e28138481924f237a5d56d1ff9891304eb"
+    },
+    {
+      "path": "src/celllineage/cli.py",
+      "bytes": 19605,
+      "sha256": "7afa605108ca4b5e3735da91e95b4031a3b38d3c02f3f975ec3615e7084898df"
+    },
+    {
+      "path": "src/celllineage/core/__init__.py",
+      "bytes": 69,
+      "sha256": "e9902bdb9286a654ce5ff2ebf7acd7820b8700f08b9342b5ab565f46afe7422d"
+    },
+    {
+      "path": "src/celllineage/core/audit.py",
+      "bytes": 11709,
+      "sha256": "c36d23fbc4fc548c2646cda1d1f17cd70d47556dedf2f3a48210680943505e8d"
+    },
+    {
+      "path": "src/celllineage/core/graph.py",
+      "bytes": 12713,
+      "sha256": "da800febd65e91b18c363e419c29844343a4f5246f5e33cda46e4011d3ad3b48"
+    },
+    {
+      "path": "src/celllineage/core/normalize.py",
+      "bytes": 12014,
+      "sha256": "7c576e6776aa744dce90a3d82bd963ef19ef8ae4d5c9965370588a198859ba35"
+    },
+    {
+      "path": "src/celllineage/core/report.py",
+      "bytes": 26614,
+      "sha256": "fef4e2392996c49706dd278d2bce669986c69fad0f78c20cbe2cf086461168b9"
+    },
+    {
+      "path": "src/celllineage/core/rules_motion.py",
+      "bytes": 43134,
+      "sha256": "a86ecbacc5214e02646a1abf8eba0e38286790541fb373d49572d8bf2b16c764"
+    },
+    {
+      "path": "src/celllineage/core/rules_structural.py",
+      "bytes": 23406,
+      "sha256": "c5f99b75894e260e9aded8129de60f1d5378c172538dac240a869250b19b3558"
+    },
+    {
+      "path": "src/celllineage/core/types.py",
+      "bytes": 8645,
+      "sha256": "feb46bcd8180fb31c645c17eb50f5099f3fb2078f794f31c191c521514256df8"
+    },
+    {
+      "path": "src/celllineage/io/__init__.py",
+      "bytes": 75,
+      "sha256": "31afaeaf73a94b02f9dbf02322d7355dfbc88be2f89f96711a85a2b7845f9c8e"
+    },
+    {
+      "path": "src/celllineage/io/csv.py",
+      "bytes": 9616,
+      "sha256": "0c32c3e67ad478d393a1275ee83a9294642cd134bca7a7874a0941e20f4e93e0"
+    },
+    {
+      "path": "src/celllineage/synthetic/__init__.py",
+      "bytes": 885,
+      "sha256": "672e92c02ff0a0d9b9ebac6a0ba613e0299a17e963042fff62bfdb99a923d690"
+    },
+    {
+      "path": "src/celllineage/synthetic/generator.py",
+      "bytes": 50381,
+      "sha256": "d01b3921893071026b6a75b2dc3d69cd290b383ad0d6ae4bd70b7308d89e5e7e"
+    },
+    {
+      "path": "src/celllineage/ui/__init__.py",
+      "bytes": 616,
+      "sha256": "336abdc93022697b60b045a441cf8c2c91301cc1e8b08c2ecc0c6f02276ac740"
+    },
+    {
+      "path": "src/celllineage/ui/app.py",
+      "bytes": 18786,
+      "sha256": "0f98c5f484cdc6caacfe2ff5ec5d478ee3e0dd480441994e54437fe7603a4e4d"
+    },
+    {
+      "path": "src/celllineage/ui/lineage_view.py",
+      "bytes": 9532,
+      "sha256": "d884a0499644610c2a6e52e566704253cac1115d31f6aaf753a2a4cc4ffa4611"
+    },
+    {
+      "path": "src/celllineage/ui/overview.py",
+      "bytes": 7554,
+      "sha256": "622f3b976dc15ba24118105ca5aedbf292e95cfaf2213808845bc3a5f373bcc3"
+    },
+    {
+      "path": "src/celllineage/ui/track_inspector.py",
+      "bytes": 14047,
+      "sha256": "bd0b962e022e9bf8d45d7bc215364fb2a79d630439b32a58cefbd6147baf83cd"
+    },
+    {
+      "path": "tests/fixtures/smoke.csv",
+      "bytes": 336,
+      "sha256": "64d42c165e89c89d689ffd431c256615a45aeaea87ffe2de160165923b79f43c"
+    },
+    {
+      "path": "tests/integration/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/integration/test_audit_e2e.py",
+      "bytes": 20417,
+      "sha256": "47f3535b1d971d040d6a11e34f7b7f66a7cef45563cc0c8d5e297b4f8d8ab3b2"
+    },
+    {
+      "path": "tests/integration/test_cli.py",
+      "bytes": 15079,
+      "sha256": "165aed5fdce8ee85d0f8511b07ebef10a6fc1c92b4aa039e4b324e35295263e5"
+    },
+    {
+      "path": "tests/integration/test_ui_smoke.py",
+      "bytes": 10815,
+      "sha256": "7ded8e399d6ce339ba53afff414bd05b88eb3faf1329d257e5e42c64bc82ff8d"
+    },
+    {
+      "path": "tests/integration/test_week1_gate.py",
+      "bytes": 30137,
+      "sha256": "d379c7e1f24c356e69ce20d87eeebfed3368eff7f1e868dd0c42c89b4b533126"
+    },
+    {
+      "path": "tests/privacy/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/privacy/test_offline_privacy.py",
+      "bytes": 12783,
+      "sha256": "d1c9447dc77c5c299c6f18135000420a8b4e51019b55877775f9dc5932e4788c"
+    },
+    {
+      "path": "tests/property/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/property/oracle_fixtures.py",
+      "bytes": 19276,
+      "sha256": "40b110e03f266fdcf50f865c4aa91295eac60e77f5a676abdaac518afe35824d"
+    },
+    {
+      "path": "tests/property/test_generator.py",
+      "bytes": 14154,
+      "sha256": "3f842766fc05d7776024bd85d0a23bc79904ffd7e1b5cab72ee40f897b133501"
+    },
+    {
+      "path": "tests/property/test_motion_oracle.py",
+      "bytes": 5595,
+      "sha256": "1ad3c3d992554205b5453de32fa545e3f818ab6f69d2a641eab362a2758aa4e2"
+    },
+    {
+      "path": "tests/property/test_structural_oracle.py",
+      "bytes": 6249,
+      "sha256": "9a95ae792e45c153a4b0015e11e9c104b5c8cfad6a7113c95bbecd6796f26a18"
+    },
+    {
+      "path": "tests/unit/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/unit/test_motion_rules.py",
+      "bytes": 15294,
+      "sha256": "08b8088e0f2e12b745613ff57ae9a506af15fd7b4fd6f1cfe13f3d784d3a800f"
+    },
+    {
+      "path": "tests/unit/test_normalize.py",
+      "bytes": 8318,
+      "sha256": "97ade0abedfd731908f660ddc35b28e9e4dae5b35503ba6c361f5bf14fd54e88"
+    },
+    {
+      "path": "tests/unit/test_report.py",
+      "bytes": 14180,
+      "sha256": "0ada14a3aab40ac80cbbdbc0b3a11fd55aae25ad0268214644f0321f0ea2f907"
+    },
+    {
+      "path": "tests/unit/test_structural_rules.py",
+      "bytes": 16990,
+      "sha256": "c984bc57bdfd6d93bfefb5f78e9b458cf40e2bd6e5a62a9b5393365f3598727a"
+    },
+    {
+      "path": "uv.lock",
+      "bytes": 138229,
+      "sha256": "fa951f27f7798e2564234a9a301b66b7080956ea3d38e745d3e4383e1b5f184f"
+    }
+  ]
+}
