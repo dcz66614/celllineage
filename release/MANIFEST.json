@@ -1,13 +1,13 @@
 {
   "project": "celllineage",
   "version": "0.1.0",
-  "commit": "0d74067038174e3611d6a42eaeeaa05946e01c17",
-  "working_tree_dirty": false,
-  "file_count": 60,
+  "commit": "5dfc2295fb208814bfe9d40bfbbc53a4b0f033b9",
+  "working_tree_dirty": true,
+  "file_count": 63,
   "zip": {
     "path": "release/celllineage-0.1.0-source.zip",
-    "bytes": 248069,
-    "sha256": "cf8d0dcd8bf7e0fe2cabd40bb03d75087ffbfdbb2ec4a934a5f1cf4c4fc120c4",
+    "bytes": 286126,
+    "sha256": "122af690fb5d8f8d573c65e042f688dcf67edfe7be8e7dc2d1353415643ddb15",
     "entry_prefix": "celllineage-0.1.0/",
     "entry_timestamps": "1980-01-01T00:00:00 (normalized)"
   },
@@ -29,8 +29,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 14138,
-      "sha256": "e19c4023981f6041dd8a6b5088c14fbc6cb73f1933b9e04ca9e761ef96f0b95f"
+      "bytes": 15266,
+      "sha256": "74e7a27c7113052b7bbe82b3db362415101cf379a5b2a5e9d90a205bd3455275"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
@@ -44,18 +44,18 @@
     },
     {
       "path": "docs/INPUT_SCHEMA.md",
-      "bytes": 4699,
-      "sha256": "b5ff96e2ee009334917970c04f614b1617c8cedeeb9b627a7fd81d85d89c6733"
+      "bytes": 5591,
+      "sha256": "a2801206f7987714c934e5823dd1db92333a73c33e33894d3866fe7ed3f09457"
     },
     {
       "path": "docs/LIMITATIONS.md",
-      "bytes": 11614,
-      "sha256": "0b6d47d05117faa43b58b2523f9cd40422378f5222e39b1d7028784e6ecd7ef1"
+      "bytes": 12971,
+      "sha256": "c2772c528f66cd1c2c8827e7e7572d795460c58fc55d6e8fe5507fdf408c245b"
     },
     {
       "path": "docs/RULE_CATALOG.md",
-      "bytes": 14671,
-      "sha256": "8289fe5466c45b0e3113858fddcb14d92d12ca72230ca835f4575ba067545808"
+      "bytes": 17343,
+      "sha256": "14871837b7efbf602e26a290d6b035abd15cf4d82e56b23bcf86761e60423350"
     },
     {
       "path": "evidence/environment.txt",
@@ -73,14 +73,24 @@
       "sha256": "f502e5e5faf4558be3ebee1ad97c65c0696d286ede24c332a92e2a95aba05227"
     },
     {
+      "path": "evidence/review/FILE_COVERAGE.csv",
+      "bytes": 6702,
+      "sha256": "6436ed056d5b1bcc000ea36ca158c6b006990d18503fcee4be643a8d33e851d6"
+    },
+    {
+      "path": "evidence/review/REVIEW_REPORT.md",
+      "bytes": 17462,
+      "sha256": "912103d1d67195e9442d3d4d690c0acdbac34e9b1ee2e70b4f75326a3455938f"
+    },
+    {
       "path": "evidence/screenshots/apptest-render-evidence.txt",
       "bytes": 14179,
       "sha256": "34f96ef9e7ce333c81f4a11e497e85b6e236734d2ff08802d955e5e314568ef7"
     },
     {
       "path": "evidence/synthetic_manifest.json",
-      "bytes": 10145,
-      "sha256": "89d9f918f4b66f51e1ea28b70c5362087ff5a43510519c89fd9d058ce6fb6d6e"
+      "bytes": 10184,
+      "sha256": "1ef0897e201139b16769fd2cc2c5a742f6a5123cf3152825ba8a9136a28158b0"
     },
     {
       "path": "evidence/test-logs/full-suite.txt",
@@ -89,13 +99,13 @@
     },
     {
       "path": "evidence/test-logs/week1-gate.txt",
-      "bytes": 4461,
-      "sha256": "c2ce2e11231b75cc384be3393a0d5173746cfb9ffd7adc1ad039633065af8721"
+      "bytes": 6956,
+      "sha256": "cd3cc7173fc66f3dd1fc6d321b2cb8b6d7cbcee2ee0fa205f8a000a80792ed2c"
     },
     {
       "path": "evidence/week1-metrics.json",
-      "bytes": 6995,
-      "sha256": "e3421937bc21b0d04e21a0ae3dc86ad2346f1f5ca0eacc5ff2bd54d5de499ac1"
+      "bytes": 7027,
+      "sha256": "9ded2a5f051c83e427513490adf4557635bd5f4bb6f311250b3cfe7683a74bfd"
     },
     {
       "path": "presets/trackmate_csv.json",
@@ -119,8 +129,8 @@
     },
     {
       "path": "scripts/verify_release.py",
-      "bytes": 16717,
-      "sha256": "38901dd78018874b416cf03947448961173920bef23cad343e9a75e2eaf4fc42"
+      "bytes": 24758,
+      "sha256": "8760213c5a9384816aa03256ce8aebe6ae472865acf320113205a0db77b5061e"
     },
     {
       "path": "src/celllineage/__init__.py",
@@ -129,8 +139,8 @@
     },
     {
       "path": "src/celllineage/cli.py",
-      "bytes": 19605,
-      "sha256": "7afa605108ca4b5e3735da91e95b4031a3b38d3c02f3f975ec3615e7084898df"
+      "bytes": 19894,
+      "sha256": "316530c7315ae3442183adfec46572beb683569d7a12bd1d0bc12a576c0ccec0"
     },
     {
       "path": "src/celllineage/core/__init__.py",
@@ -149,23 +159,23 @@
     },
     {
       "path": "src/celllineage/core/normalize.py",
-      "bytes": 12014,
-      "sha256": "7c576e6776aa744dce90a3d82bd963ef19ef8ae4d5c9965370588a198859ba35"
+      "bytes": 16711,
+      "sha256": "1053e80b3fc9d5d7d20b492c4ef3d49f327db87a432154a3deb3dbff17b07ad5"
     },
     {
       "path": "src/celllineage/core/report.py",
-      "bytes": 26614,
-      "sha256": "fef4e2392996c49706dd278d2bce669986c69fad0f78c20cbe2cf086461168b9"
+      "bytes": 38264,
+      "sha256": "d06f3346f12626374a77274b00aad086cfc050214251cae0994a376fd7537805"
     },
     {
       "path": "src/celllineage/core/rules_motion.py",
-      "bytes": 55043,
-      "sha256": "cdcc6b748808966335914ca392e7df15b02a5ac463c5cd9119eba2403affb53e"
+      "bytes": 63143,
+      "sha256": "4861cdffe64ce38d7c983699794117391cdb2d913e95019e3bd5f356ad81f895"
     },
     {
       "path": "src/celllineage/core/rules_structural.py",
-      "bytes": 23406,
-      "sha256": "c5f99b75894e260e9aded8129de60f1d5378c172538dac240a869250b19b3558"
+      "bytes": 28206,
+      "sha256": "ce5331f710f91fa3f25e7b470eee103aa5b08bb7b32703fedb03f40e9cceb1fb"
     },
     {
       "path": "src/celllineage/core/types.py",
@@ -179,8 +189,8 @@
     },
     {
       "path": "src/celllineage/io/csv.py",
-      "bytes": 9616,
-      "sha256": "0c32c3e67ad478d393a1275ee83a9294642cd134bca7a7874a0941e20f4e93e0"
+      "bytes": 10240,
+      "sha256": "6455b1168b6a55f78b1a08a03e18a242fb0fb44932385081077412f98c684dd9"
     },
     {
       "path": "src/celllineage/synthetic/__init__.py",
@@ -189,8 +199,8 @@
     },
     {
       "path": "src/celllineage/synthetic/generator.py",
-      "bytes": 50381,
-      "sha256": "d01b3921893071026b6a75b2dc3d69cd290b383ad0d6ae4bd70b7308d89e5e7e"
+      "bytes": 53652,
+      "sha256": "ecf031f99da4b2cbcd847df3ab53f091aec54fa645412b3ddd7006a48fbf783b"
     },
     {
       "path": "src/celllineage/ui/__init__.py",
@@ -199,13 +209,13 @@
     },
     {
       "path": "src/celllineage/ui/app.py",
-      "bytes": 18786,
-      "sha256": "0f98c5f484cdc6caacfe2ff5ec5d478ee3e0dd480441994e54437fe7603a4e4d"
+      "bytes": 22451,
+      "sha256": "88f63f25184d8f498c74ed71a85be9410509340f1e0fc49034c195c3a4c828ad"
     },
     {
       "path": "src/celllineage/ui/lineage_view.py",
-      "bytes": 9532,
-      "sha256": "d884a0499644610c2a6e52e566704253cac1115d31f6aaf753a2a4cc4ffa4611"
+      "bytes": 17209,
+      "sha256": "119384d9d45046f18aaff603ba4f31fa4477c90b234255938b6e3cd6f3e8365e"
     },
     {
       "path": "src/celllineage/ui/overview.py",
@@ -234,18 +244,18 @@
     },
     {
       "path": "tests/integration/test_cli.py",
-      "bytes": 15079,
-      "sha256": "165aed5fdce8ee85d0f8511b07ebef10a6fc1c92b4aa039e4b324e35295263e5"
+      "bytes": 15992,
+      "sha256": "30d54c575610b2d050a6c2b899e1f79df7910929dd4961b31246dfa35fd818ed"
     },
     {
       "path": "tests/integration/test_ui_smoke.py",
-      "bytes": 10815,
-      "sha256": "7ded8e399d6ce339ba53afff414bd05b88eb3faf1329d257e5e42c64bc82ff8d"
+      "bytes": 17008,
+      "sha256": "1226476fcc55d10b3a043b3a75397bdf2f9a8c2575e8301aaac6dcfb1efd8e1a"
     },
     {
       "path": "tests/integration/test_week1_gate.py",
-      "bytes": 30137,
-      "sha256": "d379c7e1f24c356e69ce20d87eeebfed3368eff7f1e868dd0c42c89b4b533126"
+      "bytes": 30497,
+      "sha256": "eb0ce45f8d8953ed3d8babce8b7f61b3f9bb7e8f757952a3f07e4d5df0e91a82"
     },
     {
       "path": "tests/privacy/__init__.py",
@@ -264,23 +274,23 @@
     },
     {
       "path": "tests/property/oracle_fixtures.py",
-      "bytes": 19276,
-      "sha256": "40b110e03f266fdcf50f865c4aa91295eac60e77f5a676abdaac518afe35824d"
+      "bytes": 21205,
+      "sha256": "181071aada2d9c7a69b39268f82039d527938d7c9d2c7a814fd78fdf78fcfd19"
     },
     {
       "path": "tests/property/test_generator.py",
-      "bytes": 14154,
-      "sha256": "3f842766fc05d7776024bd85d0a23bc79904ffd7e1b5cab72ee40f897b133501"
+      "bytes": 16744,
+      "sha256": "95008c0175534014c402e8995bcdb2cbb9a5b7a18c7d640d47a6cfb36e0548cd"
     },
     {
       "path": "tests/property/test_motion_oracle.py",
-      "bytes": 5595,
-      "sha256": "1ad3c3d992554205b5453de32fa545e3f818ab6f69d2a641eab362a2758aa4e2"
+      "bytes": 6175,
+      "sha256": "f436a0e113e47d68d1202183ab761342f272dd6980823ff95ba8748612852014"
     },
     {
       "path": "tests/property/test_structural_oracle.py",
-      "bytes": 6249,
-      "sha256": "9a95ae792e45c153a4b0015e11e9c104b5c8cfad6a7113c95bbecd6796f26a18"
+      "bytes": 6287,
+      "sha256": "207d8b5063d31c4841c72f94c0b814e7c897097231aa259e8fc764b3ec76a6db"
     },
     {
       "path": "tests/unit/__init__.py",
@@ -289,23 +299,28 @@
     },
     {
       "path": "tests/unit/test_motion_rules.py",
-      "bytes": 29038,
-      "sha256": "1f4179eac64f1aaa4c792e3d7c9ca74a657709c97a029c4a7e69c9c0150242d9"
+      "bytes": 39227,
+      "sha256": "cb7bc1d58f14b9396ad357fc94c91c627a59cb9123b93d02ec278ee26930d351"
     },
     {
       "path": "tests/unit/test_normalize.py",
-      "bytes": 8318,
-      "sha256": "97ade0abedfd731908f660ddc35b28e9e4dae5b35503ba6c361f5bf14fd54e88"
+      "bytes": 11859,
+      "sha256": "a67ab85ec2889b4ae3e45ac5ed4fe7f198a720ee7ad351795427faa159e7d99a"
     },
     {
       "path": "tests/unit/test_report.py",
-      "bytes": 14180,
-      "sha256": "0ada14a3aab40ac80cbbdbc0b3a11fd55aae25ad0268214644f0321f0ea2f907"
+      "bytes": 18308,
+      "sha256": "7f9f774b8c8bd7c8c878ec351075c6d2ed6ae621469d6ef59c726b81cf03b312"
     },
     {
       "path": "tests/unit/test_structural_rules.py",
-      "bytes": 16990,
-      "sha256": "c984bc57bdfd6d93bfefb5f78e9b458cf40e2bd6e5a62a9b5393365f3598727a"
+      "bytes": 20054,
+      "sha256": "940687ae5688b1e9f1a6088801628b4708cbebedd4eb269134cb1c7e497906ba"
+    },
+    {
+      "path": "tests/unit/test_verify_release.py",
+      "bytes": 4788,
+      "sha256": "a20dd77776a9bee55daaf3d385fc6717ce28c40121df58237699b1c5456eb858"
     },
     {
       "path": "uv.lock",
