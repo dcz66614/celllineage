@@ -1,0 +1,7 @@
+# CellLineage runs locally and offline. Telemetry stays off (PROJECT_BOOK section 11).
+[browser]
+gatherUsageStats = false
+
+[server]
+address = "127.0.0.1"
+headless = true
