@@ -43,7 +43,13 @@ printing one line per problem, on *any* mismatch:
 
 ``--self-test`` copies the bundle to a temporary directory and proves the
 verifier catches a one-byte tamper, a truncated zip and a ``../``
-traversal entry (all must FAIL) while a pristine copy passes.
+traversal entry (all must FAIL) while a pristine copy passes. Corrupt
+deflate data surfaces as a problem line, never as a traceback: the
+``testzip()`` CRC/decompression pass and every per-entry read convert
+``zlib.error``/``EOFError``/``BadZipFile``/``RuntimeError`` into
+problems (T013R review P2 -- a mid-zip byte flip used to crash the
+tamper leg before the truncation/traversal legs ran). Each self-test
+leg is isolated, so all legs always run and report.
 Temporary directories honour ``TMPDIR``.
 
 Usage (repository root):
@@ -63,6 +69,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -405,12 +412,27 @@ def verify(root: Path, release_dir: Path) -> list[str]:
     # Zip contents vs manifest; extraction + key files + spec literals.
     try:
         archive = zipfile.ZipFile(io.BytesIO(zip_bytes))
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, EOFError, OSError, RuntimeError, zlib.error) as exc:
         return problems + [f"zip does not open (truncated/corrupt): {exc}"]
     with archive:
-        bad = archive.testzip()
-        if bad is not None:
-            problems.append(f"zip CRC failure at entry: {bad}")
+        try:
+            bad = archive.testzip()
+        except (
+            zipfile.BadZipFile,
+            EOFError,
+            OSError,
+            RuntimeError,
+            NotImplementedError,
+            zlib.error,
+        ) as exc:
+            # A tampered deflate stream raises zlib.error here rather
+            # than returning a bad-entry name (T013R P2). That is a
+            # verification failure to report, not a crash; the
+            # per-entry reads below will name the unreadable entries.
+            problems.append(f"zip CRC/decompression failure: {exc}")
+        else:
+            if bad is not None:
+                problems.append(f"zip CRC failure at entry: {bad}")
         names = archive.namelist()
         if names != sorted(names):
             problems.append("zip entries are not sorted")
@@ -441,7 +463,15 @@ def verify(root: Path, release_dir: Path) -> list[str]:
                 problems.append(f"zip contains forbidden path: {info.filename}")
             try:
                 data = archive.read(info.filename)
-            except (KeyError, RuntimeError, zipfile.BadZipFile) as exc:
+            except (
+                KeyError,
+                RuntimeError,
+                zipfile.BadZipFile,
+                EOFError,
+                OSError,
+                NotImplementedError,
+                zlib.error,
+            ) as exc:
                 problems.append(f"zip entry unreadable: {info.filename}: {exc}")
                 continue
             extracted[rel] = data
@@ -479,8 +509,27 @@ def verify(root: Path, release_dir: Path) -> list[str]:
     return problems
 
 
+def _verify_leg(root: Path, release_dir: Path) -> tuple[list[str], str | None]:
+    """Run verify() for one self-test leg without letting it abort the rest.
+
+    Returns (problems, raised). A raised exception is a self-test
+    failure in its own right -- verify() must report corrupt bundles
+    as problem lines, never crash on them (T013R P2) -- but it must
+    not stop the remaining legs from running.
+    """
+    try:
+        return verify(root, release_dir), None
+    except Exception as exc:  # noqa: BLE001 -- leg isolation, reported below
+        return [], f"{type(exc).__name__}: {exc}"
+
+
 def self_test(root: Path, release_dir: Path) -> list[str]:
-    """Prove tamper/truncation are caught; return self-test failures."""
+    """Prove tamper/truncation/traversal are caught; return failures.
+
+    All four legs (pristine, one-byte tamper, truncated zip, ``../``
+    traversal entry) always run, even if an earlier leg fails or the
+    verifier raises on a corrupt copy.
+    """
     failures: list[str] = []
     version = read_version(root) or ""
     zip_name = f"celllineage-{version}-source.zip"
@@ -489,11 +538,15 @@ def self_test(root: Path, release_dir: Path) -> list[str]:
 
         pristine = base / "pristine"
         shutil.copytree(release_dir, pristine)
-        problems = verify(root, pristine)
-        print(f"self-test pristine copy: "
-              f"{'PASS (no problems)' if not problems else 'FAIL ' + str(problems)}")
-        if problems:
-            failures.append("pristine copy did not verify")
+        problems, raised = _verify_leg(root, pristine)
+        if raised is not None:
+            print(f"self-test pristine copy: FAIL verifier raised {raised}")
+            failures.append(f"pristine copy verifier raised {raised}")
+        else:
+            print(f"self-test pristine copy: "
+                  f"{'PASS (no problems)' if not problems else 'FAIL ' + str(problems)}")
+            if problems:
+                failures.append("pristine copy did not verify")
 
         tampered = base / "tampered"
         shutil.copytree(release_dir, tampered)
@@ -501,52 +554,74 @@ def self_test(root: Path, release_dir: Path) -> list[str]:
         data = bytearray(zip_path.read_bytes())
         data[len(data) // 2] ^= 0xFF  # flip every bit of one byte
         zip_path.write_bytes(bytes(data))
-        problems = verify(root, tampered)
-        print(f"self-test one-byte tamper: "
-              f"{'correctly FAIL' if problems else 'NOT CAUGHT'} "
-              f"({len(problems)} problem(s))")
-        for problem in problems:
-            print(f"  - {problem}")
-        if not problems:
-            failures.append("one-byte tamper was not caught")
+        problems, raised = _verify_leg(root, tampered)
+        if raised is not None:
+            print(f"self-test one-byte tamper: FAIL verifier raised {raised}")
+            failures.append(f"one-byte tamper verifier raised {raised}")
+        else:
+            print(f"self-test one-byte tamper: "
+                  f"{'correctly FAIL' if problems else 'NOT CAUGHT'} "
+                  f"({len(problems)} problem(s))")
+            for problem in problems:
+                print(f"  - {problem}")
+            if not problems:
+                failures.append("one-byte tamper was not caught")
 
         truncated = base / "truncated"
         shutil.copytree(release_dir, truncated)
         zip_path = truncated / zip_name
         zip_data = zip_path.read_bytes()
         zip_path.write_bytes(zip_data[: len(zip_data) // 2])
-        problems = verify(root, truncated)
-        print(f"self-test truncated zip: "
-              f"{'correctly FAIL' if problems else 'NOT CAUGHT'} "
-              f"({len(problems)} problem(s))")
-        for problem in problems:
-            print(f"  - {problem}")
-        if not problems:
-            failures.append("truncated zip was not caught")
+        problems, raised = _verify_leg(root, truncated)
+        if raised is not None:
+            print(f"self-test truncated zip: FAIL verifier raised {raised}")
+            failures.append(f"truncated zip verifier raised {raised}")
+        else:
+            print(f"self-test truncated zip: "
+                  f"{'correctly FAIL' if problems else 'NOT CAUGHT'} "
+                  f"({len(problems)} problem(s))")
+            for problem in problems:
+                print(f"  - {problem}")
+            if not problems:
+                failures.append("truncated zip was not caught")
 
         traversal = base / "traversal"
         shutil.copytree(release_dir, traversal)
         zip_path = traversal / zip_name
-        with zipfile.ZipFile(io.BytesIO(zip_path.read_bytes())) as source:
-            entries = [(info, source.read(info.filename)) for info in source.infolist()]
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            for info, entry_data in entries:
-                archive.writestr(info, entry_data)
-            evil = zipfile.ZipInfo(
-                f"celllineage-{version}/../../evil.txt", date_time=ZIP_DATE_TIME
-            )
-            archive.writestr(evil, b"escape")
-        zip_path.write_bytes(buffer.getvalue())
-        problems = verify(root, traversal)
-        caught = any("unsafe path" in problem for problem in problems)
-        print(f"self-test ../ traversal entry: "
-              f"{'correctly FAIL' if caught else 'NOT CAUGHT'} "
-              f"({len(problems)} problem(s))")
-        for problem in problems:
-            print(f"  - {problem}")
-        if not caught:
-            failures.append("../ traversal entry was not caught as unsafe")
+        try:
+            with zipfile.ZipFile(io.BytesIO(zip_path.read_bytes())) as source:
+                entries = [
+                    (info, source.read(info.filename))
+                    for info in source.infolist()
+                ]
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for info, entry_data in entries:
+                    archive.writestr(info, entry_data)
+                evil = zipfile.ZipInfo(
+                    f"celllineage-{version}/../../evil.txt",
+                    date_time=ZIP_DATE_TIME,
+                )
+                archive.writestr(evil, b"escape")
+            zip_path.write_bytes(buffer.getvalue())
+        except Exception as exc:  # noqa: BLE001 -- leg isolation
+            raised = f"{type(exc).__name__}: {exc}"
+            print(f"self-test ../ traversal entry: FAIL setup raised {raised}")
+            failures.append(f"../ traversal setup raised {raised}")
+            return failures
+        problems, raised = _verify_leg(root, traversal)
+        if raised is not None:
+            print(f"self-test ../ traversal entry: FAIL verifier raised {raised}")
+            failures.append(f"../ traversal verifier raised {raised}")
+        else:
+            caught = any("unsafe path" in problem for problem in problems)
+            print(f"self-test ../ traversal entry: "
+                  f"{'correctly FAIL' if caught else 'NOT CAUGHT'} "
+                  f"({len(problems)} problem(s))")
+            for problem in problems:
+                print(f"  - {problem}")
+            if not caught:
+                failures.append("../ traversal entry was not caught as unsafe")
     return failures
 
 
@@ -566,16 +641,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"VERIFY FAIL: {len(problems)} problem(s)")
         for problem in problems:
             print(f"  - {problem}")
-        return 1
-    print(f"VERIFY PASS: {release_dir} matches manifest, disk, and spec literals")
+    else:
+        print(f"VERIFY PASS: {release_dir} matches manifest, disk, "
+              "and spec literals")
+    failures: list[str] = []
     if args.self_test:
+        # Run every leg even when the bundle itself fails verification
+        # (for example disk files edited since the build): the
+        # tamper/truncation/traversal legs are evidence about the
+        # verifier, and skipping them would hide exactly the crash
+        # class the self-test exists to expose. The exit code still
+        # reflects both results.
         failures = self_test(root, release_dir)
         if failures:
             print(f"SELF-TEST FAIL: {failures}")
-            return 1
-        print("SELF-TEST PASS: pristine verifies; tamper, truncation and "
-              "traversal caught")
-    return 0
+        else:
+            print("SELF-TEST PASS: pristine verifies; tamper, truncation and "
+                  "traversal caught")
+    return 1 if problems or failures else 0
 
 
 if __name__ == "__main__":

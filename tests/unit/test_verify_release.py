@@ -148,3 +148,149 @@ def test_manifest_commit_non_git_root_is_shape_only(tmp_path: Path) -> None:
         "working_tree_dirty": True,
     }
     assert verify_release.manifest_commit_problems(tmp_path, manifest, {}) == []
+
+
+def _write_minimal_bundle(root: Path) -> Path:
+    """A minimal tree + release/ bundle that verify() accepts.
+
+    Non-git root, so the manifest commit is shape-checked only; every
+    KEY_FILES entry and SPEC_LITERALS string is present, and the zip /
+    MANIFEST.json / source_manifest.csv / SHA256SUMS.txt listings all
+    agree with the files on disk. A large repetitive file keeps the
+    zip big enough that self_test()'s mid-zip byte flip lands in
+    deflate data (the T013R zlib.error crash site), not only in
+    headers.
+    """
+    import csv
+    import io
+    import json
+    import zipfile
+
+    contents: dict[str, bytes] = {
+        rel: b"# fixture\n" for rel in verify_release.KEY_FILES
+    }
+    contents.update(
+        {
+            "pyproject.toml": b'[project]\nname = "celllineage"\nversion = "0.1.0"\n',
+            "src/celllineage/__init__.py": b'__version__ = "0.1.0"\n',
+            "README.md": (
+                b"celllineage.report/1\nSynthetic-only validation; "
+                b"not** accuracy on real microscopy.\nUNDETERMINED\n127.0.0.1\n"
+            ),
+            ".streamlit/config.toml": (
+                b'[browser]\ngatherUsageStats = false\n'
+                b'[server]\naddress = "127.0.0.1"\n'
+            ),
+            "LICENSE": b"MIT License\n",
+            "src/celllineage/core/types.py": (
+                b'REPORT_SCHEMA = "celllineage.report/1"\n'
+            ),
+            "src/celllineage/core/report.py": b"# celllineage.report/1\n",
+            "uv.lock": b"# lock fixture\n",
+            "docs/LIMITATIONS.md": (b"repetitive fixture line\n" * 4000),
+        }
+    )
+    for rel, data in contents.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+    files = [
+        {
+            "path": rel,
+            "bytes": len(contents[rel]),
+            "sha256": hashlib.sha256(contents[rel]).hexdigest(),
+        }
+        for rel in sorted(contents)
+    ]
+    release_dir = root / "release"
+    release_dir.mkdir(parents=True, exist_ok=True)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for entry in files:
+            info = zipfile.ZipInfo(
+                f"celllineage-0.1.0/{entry['path']}",
+                date_time=verify_release.ZIP_DATE_TIME,
+            )
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, contents[str(entry["path"])])
+    zip_bytes = buffer.getvalue()
+    (release_dir / "celllineage-0.1.0-source.zip").write_bytes(zip_bytes)
+
+    manifest = {
+        "project": "celllineage",
+        "version": "0.1.0",
+        "commit": "a" * 40,
+        "working_tree_dirty": False,
+        "file_count": len(files),
+        "files": files,
+        "zip": {
+            "path": "release/celllineage-0.1.0-source.zip",
+            "bytes": len(zip_bytes),
+            "sha256": hashlib.sha256(zip_bytes).hexdigest(),
+            "entry_prefix": "celllineage-0.1.0/",
+        },
+    }
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    (release_dir / "MANIFEST.json").write_bytes(manifest_bytes)
+
+    csv_buffer = io.StringIO()
+    writer = csv.writer(csv_buffer, lineterminator="\n")
+    writer.writerow(["path", "bytes", "sha256"])
+    for entry in files:
+        writer.writerow([entry["path"], entry["bytes"], entry["sha256"]])
+    csv_bytes = csv_buffer.getvalue().encode()
+    (release_dir / "source_manifest.csv").write_bytes(csv_bytes)
+
+    sums = {
+        "release/celllineage-0.1.0-source.zip": hashlib.sha256(zip_bytes).hexdigest(),
+        "release/MANIFEST.json": hashlib.sha256(manifest_bytes).hexdigest(),
+        "release/source_manifest.csv": hashlib.sha256(csv_bytes).hexdigest(),
+        "uv.lock": hashlib.sha256(contents["uv.lock"]).hexdigest(),
+    }
+    (release_dir / "SHA256SUMS.txt").write_text(
+        "".join(f"{digest}  {rel}\n" for rel, digest in sorted(sums.items())),
+        encoding="utf-8",
+    )
+    return release_dir
+
+
+def test_self_test_all_legs_run_and_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """T013R P2 regression: self_test() must not crash on the tamper leg.
+
+    The mid-zip byte flip corrupts deflate data, so verify() meets
+    zlib.error in testzip()/entry reads; it must report problems and
+    the truncation and traversal legs must still run.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    release_dir = _write_minimal_bundle(root)
+    assert verify_release.verify(root, release_dir) == []
+
+    failures = verify_release.self_test(root, release_dir)
+
+    assert failures == []
+    out = capsys.readouterr().out
+    assert "self-test pristine copy: PASS" in out
+    assert "self-test one-byte tamper: correctly FAIL" in out
+    assert "self-test truncated zip: correctly FAIL" in out
+    assert "self-test ../ traversal entry: correctly FAIL" in out
+
+
+def test_main_self_test_exit_zero_on_clean_bundle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    release_dir = _write_minimal_bundle(root)
+
+    exit_code = verify_release.main(
+        ["--root", str(root), "--release-dir", str(release_dir), "--self-test"]
+    )
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "VERIFY PASS" in out
+    assert "SELF-TEST PASS" in out

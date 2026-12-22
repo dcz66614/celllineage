@@ -1,8 +1,20 @@
-CellLineage full regression (P061-T012)
-Date (UTC): 2026-12-22T19:44:45Z
-Git HEAD: 03025d180cec60b1ac2b572885f6772a85f1f1d2
+CellLineage full regression (P061-T014 pre-release refresh)
+Date (UTC): 2026-12-22T20:12:40Z
+Git HEAD: 7492cbf32ab76ad47341ed66c65a4d2f76527375
 Working directory: /home/hatch/workspace/p061-establishment/P061-celllineage
 TMPDIR: ~/workspace/p061-establishment/tmp
+Working tree during run (uncommitted T014 fix; release/ not yet rebuilt):
+ M evidence/test-logs/full-suite.txt
+ M evidence/test-logs/week1-gate.txt
+ M evidence/week1-metrics.json
+ M scripts/verify_release.py
+ M tests/unit/test_verify_release.py
+?? RELEASE_NOTES.md
+?? docs/HOW_TO_REPRODUCE.md
+Note: supersedes the 2026-12-22T19:44:45Z / 03025d1 / 241-test record
+(T013R review evidence-currency P2). 315 = 313 at HEAD ad4c7c0 plus two
+new tests in tests/unit/test_verify_release.py (self_test() legs and
+main --self-test exit code).
 
 $ ~/.local/bin/uv run ruff check .
 All checks passed!
@@ -12,10 +24,15 @@ $ ~/.local/bin/uv run mypy src
 Success: no issues found in 19 source files
 exit=0
 
+$ ~/.local/bin/uv run mypy src scripts
+Success: no issues found in 22 source files
+exit=0
+
 $ ~/.local/bin/uv run pytest -q
-........................................................................ [ 29%]
-........................................................................ [ 59%]
-........................................................................ [ 89%]
-.........................                                                [100%]
-241 passed in 21.97s
+........................................................................ [ 22%]
+........................................................................ [ 45%]
+........................................................................ [ 68%]
+........................................................................ [ 91%]
+...........................                                              [100%]
+315 passed in 20.87s
 exit=0

@@ -1,7 +1,7 @@
 {
-  "commit": "ffb30b5426ccaf4b8b5e2420dd45ad9d4ecd1471",
+  "commit": "7492cbf32ab76ad47341ed66c65a4d2f76527375",
   "config": {
-    "audit_seconds_for_500_fixtures": 3.445,
+    "audit_seconds_for_500_fixtures": 2.9,
     "max_gap_frames_default": 2,
     "pipeline": "normalize_table(IDENTITY_COLUMN_MAP) -> run_audit() defaults",
     "ruleset": "default-v1"
@@ -88,7 +88,7 @@
       "value": 1.0
     }
   },
-  "generated_at": "2026-12-22T20:03:33.658737+00:00",
+  "generated_at": "2026-12-22T20:12:06.550085+00:00",
   "generator_version": "1.1.0",
   "hard_invariants": {
     "compared_fields": [
